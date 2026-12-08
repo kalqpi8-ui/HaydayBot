@@ -67,8 +67,15 @@ class BotEngine(private val service: BotService) {
 
                 // Never act in another app.
                 if (FarmAccessibilityService.foregroundPackage != Prefs.HAYDAY_PACKAGE) {
-                    status("Waiting for Hay Day to be on screen")
-                    sleep(3000); continue
+                    // The accessibility event can be missed (e.g. Hay Day was already open in a tab):
+                    // ask Android directly which window has focus.
+                    val focus = runCatching { Root.run("dumpsys window | grep -m1 mCurrentFocus") }.getOrDefault("")
+                    if (focus.contains(Prefs.HAYDAY_PACKAGE)) {
+                        FarmAccessibilityService.foregroundPackage = Prefs.HAYDAY_PACKAGE
+                    } else {
+                        status("Waiting for Hay Day to be on screen")
+                        sleep(3000); continue
+                    }
                 }
 
                 // First thing after starting: zoom all the way out.
