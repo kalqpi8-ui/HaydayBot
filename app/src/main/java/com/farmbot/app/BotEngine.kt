@@ -286,7 +286,10 @@ class BotEngine(private val service: BotService) {
             sleep(700)
             val menu = service.capture() ?: return true
             val expected = LocalFarm.expectedSickle(target, w, h)
-            val sickle = LocalFarm.findNear(menu, expected, 0.06f, LocalFarm.isSickle)
+            // If the SEED menu opened, that field wasn't ripe: never drag anything from this menu.
+            val seedMenu = LocalFarm.isSeedMenuOpen(menu, target)
+            val sickle = if (seedMenu) null else LocalFarm.findNear(menu, expected, 0.06f, LocalFarm.isSickle)
+            if (seedMenu) DebugShots.log(service, "harvest tap opened the seed menu - not ripe, skipping")
             // The grey-pixel centre sits on the blade tip, which the game ignores;
             // only use it to confirm the menu opened, and grab the sickle at the measured spot.
             val grab = if (sickle != null) sickleCandidate(expected, sickle, w, h) else expected
@@ -316,7 +319,9 @@ class BotEngine(private val service: BotService) {
             sleep(700)
             val menu = service.capture() ?: return true
             val expected = LocalFarm.expectedSeed(target, w, h)
-            val seed = LocalFarm.findNear(menu, expected, 0.06f, LocalFarm.isWheatIcon)
+            // Only drag a seed if the seed menu really opened (not a timer pop-up or the sickle).
+            val seed = if (!LocalFarm.isSeedMenuOpen(menu, target)) null
+                else LocalFarm.findNear(menu, expected, 0.06f, LocalFarm.isWheatIcon)
             val grab = if (seed != null) seedCandidate(expected, seed, w, h) else expected
             val path = if (seed != null) LocalFarm.dragPath(grab, sweepPoints(scan.empty, frame), w) else emptyList()
             DebugShots.log(service, "plant: frame ${w}x$h empty=${scan.empty.size} tap=$target tapOk=$tapOk expected=$expected seed=$seed pathPts=${path.size}")

@@ -244,6 +244,24 @@ object LocalFarm {
     /** Number of grid cells that differ (0-2 when unchanged, many more when a digit changes). */
     fun signatureDiff(a: BooleanArray, b: BooleanArray): Int = a.indices.count { a[it] != b[it] }
 
+    /**
+     * The seed menu (big cream-white discs up-left of the tapped field) is open.
+     * Measured: seed menu ~12-13% warm-white area, sickle menu / plain farm < 1%.
+     */
+    fun isSeedMenuOpen(bmp: Bitmap, tap: PointF): Boolean {
+        val w = bmp.width; val h = bmp.height
+        val x0 = (tap.x - 0.30f * w).toInt().coerceAtLeast(0); val x1 = (tap.x + 0.02f * w).toInt().coerceAtMost(w - 1)
+        val y0 = (tap.y - 0.42f * h).toInt().coerceAtLeast(0); val y1 = (tap.y + 0.20f * h).toInt().coerceAtMost(h - 1)
+        var n = 0; var t = 0
+        for (y in y0 until y1 step 3) for (x in x0 until x1 step 3) {
+            val c = bmp.getPixel(x, y)
+            val r = (c shr 16) and 0xFF; val g = (c shr 8) and 0xFF; val b = c and 0xFF
+            t++
+            if (r > 240 && g > 236 && b < r - 4 && b > 200) n++
+        }
+        return t > 0 && n.toFloat() / t > 0.05f
+    }
+
     /** Light grey/silver sickle blade. */
     val isSickle: (Int, Int, Int) -> Boolean = { r, g, b ->
         r in 170..235 && g in 165..235 && b in 150..230 && maxOf(r, g, b) - minOf(r, g, b) < 45
