@@ -28,6 +28,7 @@ class BotEngine(private val service: BotService) {
     private var localMisses = 0
     private var centerAttempts = 0
     private var diamondSig: BooleanArray? = null
+    private var diamondSuspect = 0
     private var menuFails = 0
     private var harvestsSinceSell = 0
     private var surveyText: String? = null
@@ -208,17 +209,28 @@ class BotEngine(private val service: BotService) {
         }
 
         // Diamond watchdog: on the plain farm view the diamond counter must never change.
+        // Falling snow can flicker behind the digits, so a difference must persist for 3 checks;
+        // while it's unconfirmed the bot does nothing at all.
         if (quick.hasFields) {
             val sig = LocalFarm.diamondSignature(frame)
-            val prev = diamondSig
-            if (prev != null && LocalFarm.signatureDiff(prev, sig) > 6) {
-                DebugShots.log(service, "DIAMOND COUNTER CHANGED - pausing (diff=${LocalFarm.signatureDiff(prev, sig)})")
-                DebugShots.shot(service, "diamonds_changed", frame, quick)
-                BotService.paused = true
-                status("PAUSED: diamond count changed - check the game")
-                diamondSig = sig
+            val base = diamondSig
+            val diff = if (base != null) LocalFarm.signatureDiff(base, sig) else 0
+            if (base != null && diff > 8) {
+                diamondSuspect++
+                DebugShots.log(service, "diamond counter looks different (diff=$diff, check $diamondSuspect/3)")
+                if (diamondSuspect >= 3) {
+                    DebugShots.shot(service, "diamonds_changed", frame, quick)
+                    BotService.paused = true
+                    status("PAUSED: diamond count changed - check the game")
+                    diamondSuspect = 0
+                    diamondSig = null
+                    return true
+                }
+                status("Checking the diamond counter…")
+                sleep(1500)
                 return true
             }
+            diamondSuspect = 0
             diamondSig = sig
         }
 
@@ -239,6 +251,7 @@ class BotEngine(private val service: BotService) {
             status("Centring the fields")
             DebugShots.log(service, "centre fields: centre=$centre pan $from -> $to")
             acc.pan(from, to)
+            diamondSig = null // the background behind the counter moved
             sleep(1200)
             return true
         }
@@ -433,6 +446,7 @@ class BotEngine(private val service: BotService) {
 
     /** Pinch out a few times so the whole farm is visible. Extra pinches at max zoom do nothing. */
     private fun zoomOut(acc: FarmAccessibilityService) {
+        diamondSig = null
         repeat(3) {
             acc.pinchZoomOut()
             sleep(500)
