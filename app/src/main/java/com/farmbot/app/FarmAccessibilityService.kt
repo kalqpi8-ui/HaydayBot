@@ -132,28 +132,34 @@ class FarmAccessibilityService : AccessibilityService() {
         return ok
     }
 
+    /**
+     * Single-finger gesture through [points]. For drags the finger first rests on the
+     * start point for a moment (like a real press on the sickle/seed), then moves.
+     */
     private fun gesture(points: List<PointF>, durationMs: Long): Boolean {
-        val path = Path()
-        path.moveTo(points[0].x, points[0].y)
-        for (i in 1 until points.size) path.lineTo(points[i].x, points[i].y)
-
-        val stroke = GestureDescription.StrokeDescription(path, 0, durationMs)
-        val gesture = GestureDescription.Builder().addStroke(stroke).build()
-
-        val latch = CountDownLatch(1)
-        var ok = false
-        val dispatched = dispatchGesture(gesture, object : AccessibilityService.GestureResultCallback() {
-            override fun onCompleted(g: GestureDescription?) {
-                ok = true; latch.countDown()
+        val start = points[0]
+        if (points.size == 1 || android.os.Build.VERSION.SDK_INT < 26) {
+            val path = Path().apply {
+                moveTo(start.x, start.y)
+                for (i in 1 until points.size) lineTo(points[i].x, points[i].y)
             }
-
-            override fun onCancelled(g: GestureDescription?) {
-                latch.countDown()
-            }
-        }, main)
-        if (!dispatched) return false
-        latch.await(durationMs + 3000, TimeUnit.MILLISECONDS)
-        return ok
+            return runGesture(
+                GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, durationMs)).build(),
+                durationMs
+            )
+        }
+        // 1) press and hold on the start point (a tiny 1 px move keeps the path non-empty)
+        val hold = Path().apply { moveTo(start.x, start.y); lineTo(start.x + 1f, start.y + 1f) }
+        val pressMs = 250L
+        val first = GestureDescription.StrokeDescription(hold, 0, pressMs, true)
+        if (!runGesture(GestureDescription.Builder().addStroke(first).build(), pressMs)) return false
+        // 2) continue the same finger through the rest of the path
+        val move = Path().apply {
+            moveTo(start.x + 1f, start.y + 1f)
+            for (i in 1 until points.size) lineTo(points[i].x, points[i].y)
+        }
+        val second = first.continueStroke(move, 0, durationMs, false)
+        return runGesture(GestureDescription.Builder().addStroke(second).build(), durationMs)
     }
 
     // ---------- overlay ----------

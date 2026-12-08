@@ -181,6 +181,10 @@ class BotEngine(private val service: BotService) {
         val h = frame.height
 
         if (!scan.hasFields) {
+            if (localMisses == 0) {
+                DebugShots.log(service, "no fields: ripe=${scan.ripe.size} empty=${scan.empty.size} growing=${scan.growing.size}")
+                DebugShots.shot(service, "nofields", frame, scan)
+            }
             localMisses++
             if (localMisses >= 3) { localMisses = 0; status("Fields not visible, asking AI"); return false }
             status("Looking for fields…")
@@ -192,13 +196,19 @@ class BotEngine(private val service: BotService) {
         if (scan.ripe.isNotEmpty()) {
             status("Harvesting (${scan.ripe.size} ripe spots)")
             val target = LocalFarm.tapTarget(scan.ripe)
-            acc.tap(target.x, target.y)
+            val tapOk = acc.tap(target.x, target.y)
             sleep(700)
             val menu = service.capture() ?: return true
-            val sickle = LocalFarm.findNear(menu, LocalFarm.expectedSickle(target, w, h), 0.06f, LocalFarm.isSickle)
+            val expected = LocalFarm.expectedSickle(target, w, h)
+            val sickle = LocalFarm.findNear(menu, expected, 0.06f, LocalFarm.isSickle)
+            val path = if (sickle != null) LocalFarm.dragPath(sickle, scan.ripe, w) else emptyList()
+            DebugShots.log(service, "harvest: frame ${w}x$h ripe=${scan.ripe.size} tap=$target tapOk=$tapOk expected=$expected sickle=$sickle pathPts=${path.size}")
+            DebugShots.shot(service, "harvest", menu, scan,
+                mapOf("tap" to target, "expected sickle" to expected, "sickle" to sickle), path)
             if (sickle == null) return menuFailed()
             menuFails = 0
-            acc.swipe(LocalFarm.dragPath(sickle, scan.ripe, w))
+            val swipeOk = acc.swipe(path)
+            DebugShots.log(service, "harvest swipe ok=$swipeOk")
             harvestedSinceSell = true
             harvestsSinceSell++
             sleep(1800) // let the "+N" animations finish
@@ -208,13 +218,19 @@ class BotEngine(private val service: BotService) {
         if (scan.empty.isNotEmpty()) {
             status("Planting (${scan.empty.size} empty spots)")
             val target = LocalFarm.tapTarget(scan.empty)
-            acc.tap(target.x, target.y)
+            val tapOk = acc.tap(target.x, target.y)
             sleep(700)
             val menu = service.capture() ?: return true
-            val seed = LocalFarm.findNear(menu, LocalFarm.expectedSeed(target, w, h), 0.06f, LocalFarm.isWheatIcon)
+            val expected = LocalFarm.expectedSeed(target, w, h)
+            val seed = LocalFarm.findNear(menu, expected, 0.06f, LocalFarm.isWheatIcon)
+            val path = if (seed != null) LocalFarm.dragPath(seed, scan.empty, w) else emptyList()
+            DebugShots.log(service, "plant: frame ${w}x$h empty=${scan.empty.size} tap=$target tapOk=$tapOk expected=$expected seed=$seed pathPts=${path.size}")
+            DebugShots.shot(service, "plant", menu, scan,
+                mapOf("tap" to target, "expected seed" to expected, "seed" to seed), path)
             if (seed == null) return menuFailed()
             menuFails = 0
-            acc.swipe(LocalFarm.dragPath(seed, scan.empty, w))
+            val swipeOk = acc.swipe(path)
+            DebugShots.log(service, "plant swipe ok=$swipeOk")
             sleep(1500)
             return true
         }
