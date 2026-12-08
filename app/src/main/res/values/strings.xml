@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FarmBot</string>
+    <string name="a11y_description">Lets FarmBot tap and swipe in Hay Day. It only acts while Hay Day is the app on screen.</string>
+</resources>

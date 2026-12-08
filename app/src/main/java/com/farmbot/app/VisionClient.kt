@@ -1,0 +1,184 @@
+package com.farmbot.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PointF
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.roundToInt
+
+sealed class Action {
+    data class Tap(val x: Float, val y: Float) : Action()
+    data class Swipe(val points: List<PointF>) : Action()
+}
+
+/** One answer from the vision model. Coordinates are in the sent image's pixels. */
+data class Decision(
+    val screen: String,
+    val actions: List<Action>,
+    val nextCheckSeconds: Int,
+    val note: String,
+    val raw: String,
+    val imageWidth: Int,
+    val imageHeight: Int,
+)
+
+/** Sends a screenshot to the Claude Messages API and parses its JSON plan. */
+class VisionClient(private val apiKey: String, private val model: String) {
+
+    companion object {
+        private const val SEND_WIDTH = 1024
+        private const val GRID = 64
+    }
+
+    fun decide(frame: Bitmap, crop: String, history: List<String>): Decision {
+        val w = SEND_WIDTH
+        val h = (frame.height * SEND_WIDTH.toFloat() / frame.width).roundToInt()
+        val image = drawGrid(Bitmap.createScaledBitmap(frame, w, h, true))
+
+        val jpeg = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+        val b64 = Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP)
+
+        val historyText = if (history.isEmpty()) "(none yet)"
+        else history.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
+
+        val userText = """
+            Crop to plant: $crop
+            Your recent steps (oldest first):
+            $historyText
+
+            What should happen next? Reply with JSON only.
+        """.trimIndent()
+
+        val body = JSONObject()
+            .put("model", model)
+            .put("max_tokens", 1024)
+            .put("system", systemPrompt(w, h, crop))
+            .put("messages", JSONArray().put(
+                JSONObject().put("role", "user").put("content", JSONArray()
+                    .put(JSONObject().put("type", "image").put("source", JSONObject()
+                        .put("type", "base64").put("media_type", "image/jpeg").put("data", b64)))
+                    .put(JSONObject().put("type", "text").put("text", userText)))
+            ))
+
+        val conn = (URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15_000
+            readTimeout = 60_000
+            doOutput = true
+            setRequestProperty("x-api-key", apiKey)
+            setRequestProperty("anthropic-version", "2023-06-01")
+            setRequestProperty("content-type", "application/json")
+        }
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        val code = conn.responseCode
+        val response = (if (code in 200..299) conn.inputStream else conn.errorStream)
+            ?.bufferedReader()?.use { it.readText() } ?: ""
+        conn.disconnect()
+        if (code !in 200..299) throw IOException("API error $code: ${response.take(300)}")
+
+        val content = JSONObject(response).getJSONArray("content")
+        val text = buildString {
+            for (i in 0 until content.length()) {
+                val part = content.getJSONObject(i)
+                if (part.optString("type") == "text") append(part.optString("text"))
+            }
+        }
+        return parse(text, w, h)
+    }
+
+    private fun parse(text: String, w: Int, h: Int): Decision {
+        val start = text.indexOf('{')
+        val end = text.lastIndexOf('}')
+        if (start < 0 || end <= start) throw IOException("Model reply had no JSON: ${text.take(200)}")
+        val json = JSONObject(text.substring(start, end + 1))
+
+        val actions = mutableListOf<Action>()
+        val arr = json.optJSONArray("actions") ?: JSONArray()
+        for (i in 0 until arr.length()) {
+            val a = arr.optJSONObject(i) ?: continue
+            when (a.optString("type")) {
+                "tap" -> {
+                    val x = a.optDouble("x", -1.0).toFloat()
+                    val y = a.optDouble("y", -1.0).toFloat()
+                    if (x in 0f..w.toFloat() && y in 0f..h.toFloat()) actions += Action.Tap(x, y)
+                }
+                "swipe" -> {
+                    val pts = a.optJSONArray("points") ?: continue
+                    val list = mutableListOf<PointF>()
+                    for (j in 0 until pts.length()) {
+                        val p = pts.optJSONArray(j) ?: continue
+                        val x = p.optDouble(0, -1.0).toFloat()
+                        val y = p.optDouble(1, -1.0).toFloat()
+                        if (x in 0f..w.toFloat() && y in 0f..h.toFloat()) list += PointF(x, y)
+                    }
+                    if (list.size >= 2) actions += Action.Swipe(list.take(40))
+                }
+            }
+        }
+        return Decision(
+            screen = json.optString("screen", "unknown"),
+            actions = actions.take(10),
+            nextCheckSeconds = json.optInt("next_check_seconds", 30),
+            note = json.optString("note", ""),
+            raw = text,
+            imageWidth = w,
+            imageHeight = h,
+        )
+    }
+
+    /** Faint coordinate grid so the model can give accurate pixel positions. */
+    private fun drawGrid(src: Bitmap): Bitmap {
+        val bmp = src.copy(Bitmap.Config.ARGB_8888, true)
+        val c = Canvas(bmp)
+        val line = Paint().apply { color = Color.argb(70, 255, 255, 255); strokeWidth = 1f }
+        val label = Paint().apply {
+            color = Color.WHITE; textSize = 12f; isAntiAlias = true
+            setShadowLayer(2f, 1f, 1f, Color.BLACK)
+        }
+        var x = GRID
+        while (x < bmp.width) {
+            c.drawLine(x.toFloat(), 0f, x.toFloat(), bmp.height.toFloat(), line)
+            c.drawText(x.toString(), x + 2f, 12f, label)
+            x += GRID
+        }
+        var y = GRID
+        while (y < bmp.height) {
+            c.drawLine(0f, y.toFloat(), bmp.width.toFloat(), y.toFloat(), line)
+            c.drawText(y.toString(), 2f, y - 2f, label)
+            y += GRID
+        }
+        return bmp
+    }
+
+    private fun systemPrompt(w: Int, h: Int, crop: String) = """
+        You play Hay Day for the user. Each turn you get a screenshot of the game, $w x $h pixels, with a faint grid: lines every $GRID px, labelled with pixel coordinates along the top and left edges. Decide the next actions.
+
+        How Hay Day works:
+        - Harvest: tap ONE field with a ripe crop. A sickle icon appears next to it. Next turn, swipe starting ON the sickle and passing over the centre of every ripe field.
+        - Plant: tap ONE empty field (bare brown soil). A seed menu appears next to it. Next turn, swipe starting ON the $crop seed and passing over the centre of every empty field.
+        - Growing crops show small green sprouts; leave them alone.
+        - Pop-ups (level up, rewards, news, offers, visitors): close them with their X, or with an OK / Continue / Collect button.
+        - If the seed or sickle menu is open but there is nothing to do with it, tap an empty patch of grass to close it.
+        - If no fields are visible, swipe the grass to scroll the farm until they are.
+
+        Rules:
+        - NEVER spend diamonds, buy anything, open the shop, watch ads, use "speed up", or confirm any purchase. If a dialog asks for diamonds or money, close it.
+        - Ignore the small green "FarmBot" box at the bottom-left; it is the bot's own control.
+        - A menu only appears after a tap, so return just that tap; you will get a new screenshot next turn for the swipe.
+        - Swipe points go in order: the start point first (sickle or seed), then each field centre in a sensible path, row by row. At most 40 points.
+        - If the screen is not Hay Day, or it is loading, return no actions and next_check_seconds 10.
+        - If nothing needs doing (all crops still growing), return no actions and next_check_seconds = your estimate of seconds until a crop is ready (wheat 120, corn 300, carrot 600, soybean 1200, sugarcane 1800). If unsure, 60.
+        - After actions, next_check_seconds should be 2.
+
+        Reply with ONLY this JSON, no other text:
+        {"screen":"farm|sickle_menu|seed_menu|popup|loading|not_hayday|unknown","actions":[{"type":"tap","x":0,"y":0},{"type":"swipe","points":[[0,0],[0,0]]}],"next_check_seconds":0,"note":"one short sentence: what you see and what you did"}
+    """.trimIndent()
+}
