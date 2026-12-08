@@ -31,9 +31,10 @@ The APK is always signed with the same key, so new builds install over old ones.
 ## What it does each cycle
 
 1. **Zoom out** (pinch) as soon as it starts, so all fields are visible.
-2. **Farm:** harvest ripe crops and replant empty fields.
-3. **Zoom out** again, then **sell** in the roadside shop: collect coins from sold crates, then put the crop on sale in empty crates at the set price (default 1 coin), always keeping the set amount in the silo for replanting (default 20).
-4. Close the shop, wait for the crops to grow, and start again at step 2 (zooming out first).
+2. **Survey:** before touching anything, look over the whole farm and list every ripe field and every empty field (panning or zooming if some are hidden). The overlay shows the count, e.g. "Survey: 12 ripe, 3 empty, 5 growing".
+3. **Farm:** using that list, harvest all ripe crops in one sickle swipe and replant all empty fields.
+4. **Zoom out** again, then **sell** in the roadside shop: collect coins from sold crates, then put the crop on sale in empty crates at the set price (default 1 coin), always keeping the set amount in the silo for replanting (default 20).
+5. Close the shop, zoom out, and survey again. If nothing is ripe, it waits until the crops are ready.
 
 Selling can be turned off, and the price and silo reserve changed, on the settings screen.
 

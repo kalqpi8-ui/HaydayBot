@@ -22,7 +22,7 @@ sealed class Action {
 }
 
 /** What the bot is trying to do right now. */
-enum class Goal { FARM, SELL }
+enum class Goal { SURVEY, FARM, SELL }
 
 data class BotSettings(val crop: String, val sellPrice: Int, val keepInSilo: Int)
 
@@ -33,6 +33,11 @@ data class Decision(
     val nextCheckSeconds: Int,
     val note: String,
     val goalDone: Boolean,
+    /** SURVEY results, in the sent image's pixels. */
+    val ripeFields: List<PointF>,
+    val emptyFields: List<PointF>,
+    val growingCount: Int,
+    val fieldsHidden: Boolean,
     val raw: String,
     val imageWidth: Int,
     val imageHeight: Int,
@@ -46,7 +51,7 @@ class VisionClient(private val apiKey: String, private val model: String) {
         private const val GRID = 64
     }
 
-    fun decide(frame: Bitmap, goal: Goal, settings: BotSettings, history: List<String>): Decision {
+    fun decide(frame: Bitmap, goal: Goal, settings: BotSettings, history: List<String>, survey: String? = null): Decision {
         val w = SEND_WIDTH
         val h = (frame.height * SEND_WIDTH.toFloat() / frame.width).roundToInt()
         val image = drawGrid(Bitmap.createScaledBitmap(frame, w, h, true))
@@ -58,11 +63,13 @@ class VisionClient(private val apiKey: String, private val model: String) {
         else history.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
 
         val goalText = when (goal) {
+            Goal.SURVEY -> "CURRENT GOAL: SURVEY - do not harvest or plant yet. List every field: which have ripe ${settings.crop}, which are empty, how many are still growing." 
             Goal.FARM -> "CURRENT GOAL: FARM - harvest ripe ${settings.crop} and replant empty fields with ${settings.crop}."
             Goal.SELL -> "CURRENT GOAL: SELL - in the roadside shop, sell ${settings.crop} at ${settings.sellPrice} coin each, keeping at least ${settings.keepInSilo} ${settings.crop} in the silo."
         }
         val userText = """
             $goalText
+            ${survey ?: ""}
             Your recent steps (oldest first):
             $historyText
 
@@ -137,12 +144,27 @@ class VisionClient(private val apiKey: String, private val model: String) {
                 }
             }
         }
+        fun points(key: String): List<PointF> {
+            val arr2 = json.optJSONArray(key) ?: return emptyList()
+            val out = mutableListOf<PointF>()
+            for (i in 0 until arr2.length()) {
+                val p = arr2.optJSONArray(i) ?: continue
+                val x = p.optDouble(0, -1.0).toFloat()
+                val y = p.optDouble(1, -1.0).toFloat()
+                if (x in 0f..w.toFloat() && y in 0f..h.toFloat()) out += PointF(x, y)
+            }
+            return out
+        }
         return Decision(
             screen = json.optString("screen", "unknown"),
             actions = actions.take(10),
             nextCheckSeconds = json.optInt("next_check_seconds", 30),
             note = json.optString("note", ""),
             goalDone = json.optBoolean("goal_done", false),
+            ripeFields = points("ripe_fields"),
+            emptyFields = points("empty_fields"),
+            growingCount = json.optInt("growing_count", 0),
+            fieldsHidden = json.optBoolean("fields_hidden", false),
             raw = text,
             imageWidth = w,
             imageHeight = h,
@@ -176,7 +198,16 @@ class VisionClient(private val apiKey: String, private val model: String) {
     private fun systemPrompt(w: Int, h: Int, st: BotSettings) = """
         You play Hay Day for the user. Each turn you get a screenshot of the game, $w x $h pixels, with a faint grid: lines every $GRID px, labelled with pixel coordinates along the top and left edges. The user message says the CURRENT GOAL. Work only on that goal and decide the next actions.
 
+        GOAL: SURVEY
+        - Look carefully at EVERY field on screen before anything is harvested. Return no tap actions.
+        - ripe_fields: the centre of every field with ripe ${st.crop} (tall golden-yellow stalks, ready to cut).
+        - empty_fields: the centre of every empty field (bare brown soil).
+        - growing_count: how many fields still have green, unripe crops.
+        - fields_hidden: true if some fields are cut off at a screen edge or hidden behind buildings/menus. If so, you may return a zoom_out action, or a swipe on open grass to bring them into view; otherwise no actions.
+        - Close any pop-up first (that tap is allowed).
+
         GOAL: FARM
+        - The user message lists the fields the survey found. Use that list so EVERY ripe field is harvested and EVERY empty field is planted, in as few swipes as possible.
         - Harvest: tap ONE field with ripe ${st.crop} (golden-yellow). A sickle icon appears next to it. Next turn, swipe starting ON the sickle and passing over the centre of every ripe field.
         - Plant: tap ONE empty field (bare brown soil). A seed menu appears next to it. Next turn, swipe starting ON the ${st.crop} seed and passing over the centre of every empty field.
         - Growing crops show small green sprouts; leave them alone.
@@ -199,8 +230,9 @@ class VisionClient(private val apiKey: String, private val model: String) {
         - Swipe points go in order: the start point first (sickle or seed), then each field centre in a sensible path, row by row. At most 40 points.
         - If the screen is not Hay Day, or is loading, return no actions and next_check_seconds 10.
         - After actions, next_check_seconds should be 2.
+        - ripe_fields, empty_fields, growing_count and fields_hidden are only needed for SURVEY; use [] / 0 / false otherwise.
 
         Reply with ONLY this JSON, no other text:
-        {"screen":"farm|sickle_menu|seed_menu|shop|sale_screen|popup|loading|not_hayday|unknown","actions":[{"type":"tap","x":0,"y":0,"repeat":1},{"type":"swipe","points":[[0,0],[0,0]]},{"type":"zoom_out"}],"goal_done":false,"next_check_seconds":0,"note":"one short sentence: what you see and what you did"}
+        {"screen":"farm|sickle_menu|seed_menu|shop|sale_screen|popup|loading|not_hayday|unknown","actions":[{"type":"tap","x":0,"y":0,"repeat":1},{"type":"swipe","points":[[0,0],[0,0]]},{"type":"zoom_out"}],"goal_done":false,"ripe_fields":[[0,0]],"empty_fields":[[0,0]],"growing_count":0,"fields_hidden":false,"next_check_seconds":0,"note":"one short sentence: what you see and what you did"}
     """.trimIndent()
 }

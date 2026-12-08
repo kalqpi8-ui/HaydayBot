@@ -23,7 +23,9 @@ class BotEngine(private val service: BotService) {
     private val prefs = Prefs.get(service)
     private val history = ArrayDeque<String>()
     private var consecutiveErrors = 0
-    private var goal = Goal.FARM
+    private var goal = Goal.SURVEY
+    private var surveyText: String? = null
+    private var surveyRetries = 0
     private var harvestedSinceSell = true   // sell once right after starting
     private var stepsInGoal = 0
 
@@ -67,7 +69,10 @@ class BotEngine(private val service: BotService) {
                 if (frame == null) { status("No screenshot yet"); sleep(1000); continue }
 
                 status("${goal.name}: looking at the screen…")
-                val decision = vision.decide(frame, goal, settings, history.toList())
+                val decision = vision.decide(
+                    frame, goal, settings, history.toList(),
+                    if (goal == Goal.FARM) surveyText else null
+                )
                 stepsInGoal++
                 consecutiveErrors = 0
                 Dataset.save(service, frame, decision.raw)
@@ -75,6 +80,11 @@ class BotEngine(private val service: BotService) {
                 Log.i(TAG, "${decision.screen}: ${decision.note} (${decision.actions.size} actions)")
 
                 if (decision.screen == "not_hayday") { sleep(5000); continue }
+
+                if (goal == Goal.SURVEY) {
+                    handleSurvey(acc, decision, frame, sellEnabled)
+                    continue
+                }
 
                 if (decision.actions.isNotEmpty()) {
                     status(decision.note.ifEmpty { "Acting" })
@@ -93,16 +103,16 @@ class BotEngine(private val service: BotService) {
                                 zoomOut(acc)
                                 switchGoal(Goal.SELL)
                             } else {
-                                waitWithCountdown(decision.nextCheckSeconds.coerceIn(5, 900), decision.note)
                                 zoomOut(acc)
-                                stepsInGoal = 0
+                                switchGoal(Goal.SURVEY)
                             }
                         }
                         Goal.SELL -> {
                             harvestedSinceSell = false
-                            switchGoal(Goal.FARM)
                             zoomOut(acc)
+                            switchGoal(Goal.SURVEY)
                         }
+                        Goal.SURVEY -> switchGoal(Goal.FARM)
                     }
                     continue
                 }
@@ -151,6 +161,49 @@ class BotEngine(private val service: BotService) {
             }
             sleep(350 + Random.nextLong(300))
         }
+    }
+
+    /**
+     * SURVEY step: the model lists every ripe and empty field before anything is touched.
+     * Hidden fields -> pan/zoom and look again (up to 3 times).
+     * Work found -> FARM with the full list. Nothing to do -> sell or wait for crops.
+     */
+    private fun handleSurvey(acc: FarmAccessibilityService, d: Decision, frame: Bitmap, sellEnabled: Boolean) {
+        val ripe = d.ripeFields.size
+        val empty = d.emptyFields.size
+
+        if ((d.fieldsHidden || d.screen == "popup") && d.actions.isNotEmpty() && surveyRetries < 3) {
+            surveyRetries++
+            status("Survey: bringing all fields into view")
+            execute(acc, d, frame)
+            sleep(1500)
+            return
+        }
+        surveyRetries = 0
+
+        status("Survey: $ripe ripe, $empty empty, ${d.growingCount} growing")
+        if (ripe > 0 || empty > 0) {
+            fun list(pts: List<PointF>) = pts.joinToString(" ") { "(${it.x.toInt()},${it.y.toInt()})" }
+            surveyText = buildString {
+                append("SURVEY FOUND: $ripe ripe field(s)")
+                if (ripe > 0) append(" at ${list(d.ripeFields)}")
+                append("; $empty empty field(s)")
+                if (empty > 0) append(" at ${list(d.emptyFields)}")
+                append(". Harvest ALL ripe ones first, then plant ALL empty ones (including the ones you just harvested).")
+            }
+            sleep(1500) // let the user see the count on the overlay
+            switchGoal(Goal.FARM)
+            return
+        }
+
+        // Nothing to harvest or plant right now.
+        if (sellEnabled && harvestedSinceSell) {
+            switchGoal(Goal.SELL)
+            return
+        }
+        waitWithCountdown(d.nextCheckSeconds.coerceIn(10, 900), "${d.growingCount} fields growing")
+        zoomOut(acc)
+        stepsInGoal = 0
     }
 
     /** Pinch out a few times so the whole farm is visible. Extra pinches at max zoom do nothing. */
