@@ -19,6 +19,8 @@ class BotEngine(private val service: BotService) {
         private const val HISTORY = 6
         private const val MAX_FAILS_BEFORE_BACKOFF = 3
         private const val SELL_EVERY_HARVESTS = 3
+        private const val SICKLE_CANDIDATES = 5
+        private const val SEED_CANDIDATES = 4
     }
 
     private val prefs = Prefs.get(service)
@@ -29,6 +31,7 @@ class BotEngine(private val service: BotService) {
     private var centerAttempts = 0
     private var diamondSig: BooleanArray? = null
     private var diamondSuspect = 0
+    private val fieldMap = HashSet<Pair<Int, Int>>()
     private var menuFails = 0
     private var harvestsSinceSell = 0
     private var surveyText: String? = null
@@ -281,16 +284,20 @@ class BotEngine(private val service: BotService) {
             val sickle = LocalFarm.findNear(menu, expected, 0.06f, LocalFarm.isSickle)
             // The grey-pixel centre sits on the blade tip, which the game ignores;
             // only use it to confirm the menu opened, and grab the sickle at the measured spot.
-            val path = if (sickle != null) LocalFarm.dragPath(expected, scan.ripe, w) else emptyList()
+            val grab = if (sickle != null) sickleCandidate(expected, sickle, w, h) else expected
+            val path = if (sickle != null) LocalFarm.dragPath(grab, sweepPoints(scan.ripe, frame), w) else emptyList()
             DebugShots.log(service, "harvest: frame ${w}x$h ripe=${scan.ripe.size} tap=$target tapOk=$tapOk expected=$expected sickle=$sickle pathPts=${path.size}")
             DebugShots.shot(service, "harvest", menu, scan,
                 mapOf("tap" to target, "expected sickle" to expected, "sickle" to sickle), path)
             if (sickle == null) return menuFailed()
             menuFails = 0
             val swipeOk = acc.swipe(path)
-            DebugShots.log(service, "harvest swipe ok=$swipeOk")
-            harvestedSinceSell = true
-            harvestsSinceSell++
+            sleep(1500)
+            val after = service.capture()?.let { LocalFarm.scan(it) }
+            val worked = after != null && after.ripe.size <= scan.ripe.size / 2
+            learn("sickle", worked, SICKLE_CANDIDATES)
+            DebugShots.log(service, "harvest swipe ok=$swipeOk ripe ${scan.ripe.size} -> ${after?.ripe?.size} worked=$worked grab#${prefs.getInt("learn_sickle", 0)}")
+            if (worked) { harvestedSinceSell = true; harvestsSinceSell++ }
             sleep(1800) // let the "+N" animations finish
             return true
         }
@@ -303,14 +310,19 @@ class BotEngine(private val service: BotService) {
             val menu = service.capture() ?: return true
             val expected = LocalFarm.expectedSeed(target, w, h)
             val seed = LocalFarm.findNear(menu, expected, 0.06f, LocalFarm.isWheatIcon)
-            val path = if (seed != null) LocalFarm.dragPath(seed, scan.empty, w) else emptyList()
+            val grab = if (seed != null) seedCandidate(expected, seed, w, h) else expected
+            val path = if (seed != null) LocalFarm.dragPath(grab, sweepPoints(scan.empty, frame), w) else emptyList()
             DebugShots.log(service, "plant: frame ${w}x$h empty=${scan.empty.size} tap=$target tapOk=$tapOk expected=$expected seed=$seed pathPts=${path.size}")
             DebugShots.shot(service, "plant", menu, scan,
                 mapOf("tap" to target, "expected seed" to expected, "seed" to seed), path)
             if (seed == null) return menuFailed()
             menuFails = 0
             val swipeOk = acc.swipe(path)
-            DebugShots.log(service, "plant swipe ok=$swipeOk")
+            sleep(1200)
+            val after = service.capture()?.let { LocalFarm.scan(it) }
+            val worked = after != null && after.empty.size <= scan.empty.size * 2 / 3
+            learn("seed", worked, SEED_CANDIDATES)
+            DebugShots.log(service, "plant swipe ok=$swipeOk empty ${scan.empty.size} -> ${after?.empty?.size} worked=$worked grab#${prefs.getInt("learn_seed", 0)}")
             sleep(1500)
             return true
         }
@@ -392,6 +404,65 @@ class BotEngine(private val service: BotService) {
         return true
     }
 
+    // ---------- self-learning ----------
+
+    /** Grab points to try for the sickle: measured offset, detected blade centre, between, a bit lower, a bit left. */
+    private fun sickleCandidate(expected: PointF, found: PointF, w: Int, h: Int): PointF =
+        when (prefs.getInt("learn_sickle", 0) % SICKLE_CANDIDATES) {
+            0 -> expected
+            1 -> found
+            2 -> PointF((expected.x + found.x) / 2, (expected.y + found.y) / 2)
+            3 -> PointF(expected.x, expected.y + h * 0.025f)
+            else -> PointF(expected.x - w * 0.02f, expected.y + h * 0.01f)
+        }
+
+    /** Grab points to try for the seed: detected icon centre, measured offset, between, a bit lower. */
+    private fun seedCandidate(expected: PointF, found: PointF, w: Int, h: Int): PointF =
+        when (prefs.getInt("learn_seed", 0) % SEED_CANDIDATES) {
+            0 -> found
+            1 -> expected
+            2 -> PointF((expected.x + found.x) / 2, (expected.y + found.y) / 2)
+            else -> PointF(found.x, found.y + h * 0.02f)
+        }
+
+    /**
+     * Keeps the grab point that works. Two misses in a row with the same choice -> try the next one.
+     * The winning choice is saved, so the bot starts with it next time.
+     */
+    private fun learn(what: String, worked: Boolean, options: Int) {
+        val key = "learn_$what"
+        val missKey = "learn_${what}_miss"
+        if (worked) { prefs.edit().putInt(missKey, 0).apply(); return }
+        val misses = prefs.getInt(missKey, 0) + 1
+        if (misses >= 2) {
+            val next = (prefs.getInt(key, 0) + 1) % options
+            prefs.edit().putInt(key, next).putInt(missKey, 0).apply()
+            DebugShots.log(service, "learning: $what grab point didn't work twice, switching to option #$next")
+        } else {
+            prefs.edit().putInt(missKey, misses).apply()
+        }
+    }
+
+    /**
+     * Every field spot ever seen (relative to the field block's centre) is remembered, so a sweep
+     * also covers fields hidden behind a pop-up right now. Sweeping over growing fields is harmless.
+     */
+    private fun sweepPoints(current: List<PointF>, frame: Bitmap): List<PointF> {
+        val c = LocalFarm.fieldCentre(frame) ?: return current
+        val w = frame.width; val h = frame.height
+        val cell = w * 0.012f
+        LocalFarm.scan(frame).let { sc ->
+            for (p in sc.ripe + sc.empty + sc.growing) {
+                fieldMap += Pair(((p.x - c.x) / cell).toInt(), ((p.y - c.y) / cell).toInt())
+            }
+        }
+        if (fieldMap.size > 400) fieldMap.clear()
+        val remembered = fieldMap.map { PointF(c.x + it.first * cell, c.y + it.second * cell) }
+            .filter { it.x in w * 0.12f..w * 0.86f && it.y in h * 0.16f..h * 0.84f }
+        // Current targets first-class; remembered spots fill the gaps.
+        return current + remembered.filter { r -> current.none { kotlin.math.hypot(it.x - r.x, it.y - r.y) < cell * 2 } }
+    }
+
     /** The sickle/seed menu didn't appear where expected. After two misses, let the AI look. */
     private fun menuFailed(): Boolean {
         menuFails++
@@ -447,6 +518,7 @@ class BotEngine(private val service: BotService) {
     /** Pinch out a few times so the whole farm is visible. Extra pinches at max zoom do nothing. */
     private fun zoomOut(acc: FarmAccessibilityService) {
         diamondSig = null
+        fieldMap.clear() // positions are relative to the zoom level
         repeat(3) {
             acc.pinchZoomOut()
             sleep(500)

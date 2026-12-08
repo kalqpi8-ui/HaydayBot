@@ -247,7 +247,7 @@ object LocalFarm {
      * so points are grouped into rows by (y + 0.5x), swept bottom to top,
      * alternating left->right and right->left. The drag starts at [start].
      */
-    fun dragPath(start: PointF, points: List<PointF>, width: Int, maxPoints: Int = 60): List<PointF> {
+    fun dragPath(start: PointF, points: List<PointF>, width: Int, maxPoints: Int = 80): List<PointF> {
         if (points.isEmpty()) return listOf(start)
         val band = width * 0.028f      // about one field row
         val minGap = width * 0.018f    // drop points closer than this along a row
