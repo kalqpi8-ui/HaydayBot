@@ -201,7 +201,9 @@ class BotEngine(private val service: BotService) {
             val menu = service.capture() ?: return true
             val expected = LocalFarm.expectedSickle(target, w, h)
             val sickle = LocalFarm.findNear(menu, expected, 0.06f, LocalFarm.isSickle)
-            val path = if (sickle != null) LocalFarm.dragPath(sickle, scan.ripe, w) else emptyList()
+            // The grey-pixel centre sits on the blade tip, which the game ignores;
+            // only use it to confirm the menu opened, and grab the sickle at the measured spot.
+            val path = if (sickle != null) LocalFarm.dragPath(expected, scan.ripe, w) else emptyList()
             DebugShots.log(service, "harvest: frame ${w}x$h ripe=${scan.ripe.size} tap=$target tapOk=$tapOk expected=$expected sickle=$sickle pathPts=${path.size}")
             DebugShots.shot(service, "harvest", menu, scan,
                 mapOf("tap" to target, "expected sickle" to expected, "sickle" to sickle), path)

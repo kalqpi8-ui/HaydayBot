@@ -179,7 +179,7 @@ object LocalFarm {
      * merges points closer than ~3% of the width, then walks nearest-neighbour.
      */
     fun dragPath(start: PointF, points: List<PointF>, width: Int, maxPoints: Int = 40): List<PointF> {
-        val minGap = width * 0.03f
+        val minGap = width * 0.02f
         val merged = mutableListOf<PointF>()
         for (p in points) if (merged.none { hypot(it.x - p.x, it.y - p.y) < minGap }) merged += p
         val path = mutableListOf(start)
