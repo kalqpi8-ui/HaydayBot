@@ -32,6 +32,7 @@ object LocalFarm {
     }
 
     const val MIN_CLUSTER = 4
+    const val MIN_EMPTY = 8
 
     private const val SICKLE_DX = -0.126f
     private const val SICKLE_DY = -0.056f
@@ -136,9 +137,16 @@ object LocalFarm {
         }
         return Scan(
             if (ripe.size >= MIN_CLUSTER) ripe else emptyList(),
-            if (empty.size >= MIN_CLUSTER) empty else emptyList(),
+            // A few stray "empty" points are sunlit soil between sprouts, not a free field.
+            if (empty.size >= MIN_EMPTY) empty else emptyList(),
             if (growing.size >= MIN_CLUSTER) growing else emptyList(),
         )
+    }
+
+    /** The point with the most same-kind points around it: the middle of a real free field. */
+    fun densestTarget(points: List<PointF>, width: Int): PointF {
+        val r = width * 0.035f
+        return points.maxBy { p -> points.count { hypot(it.x - p.x, it.y - p.y) < r } }
     }
 
     /** The point closest to the middle of the group: the safest one to tap. */

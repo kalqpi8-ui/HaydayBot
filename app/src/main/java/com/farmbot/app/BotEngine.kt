@@ -195,7 +195,7 @@ class BotEngine(private val service: BotService) {
 
         if (scan.ripe.isNotEmpty()) {
             status("Harvesting (${scan.ripe.size} ripe spots)")
-            val target = LocalFarm.tapTarget(scan.ripe)
+            val target = LocalFarm.densestTarget(scan.ripe, w)
             val tapOk = acc.tap(target.x, target.y)
             sleep(700)
             val menu = service.capture() ?: return true
@@ -219,7 +219,7 @@ class BotEngine(private val service: BotService) {
 
         if (scan.empty.isNotEmpty()) {
             status("Planting (${scan.empty.size} empty spots)")
-            val target = LocalFarm.tapTarget(scan.empty)
+            val target = LocalFarm.densestTarget(scan.empty, w)
             val tapOk = acc.tap(target.x, target.y)
             sleep(700)
             val menu = service.capture() ?: return true
