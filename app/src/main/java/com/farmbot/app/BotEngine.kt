@@ -27,6 +27,7 @@ class BotEngine(private val service: BotService) {
     private var goal = Goal.FARM
     private var localMisses = 0
     private var centerAttempts = 0
+    private var diamondSig: BooleanArray? = null
     private var menuFails = 0
     private var harvestsSinceSell = 0
     private var surveyText: String? = null
@@ -49,7 +50,11 @@ class BotEngine(private val service: BotService) {
 
         while (BotService.running) {
             try {
-                if (BotService.paused) { status("Paused"); sleep(1000); continue }
+                if (BotService.paused) {
+                    if (!BotService.status.startsWith("PAUSED")) status("Paused")
+                    diamondSig = null // fresh baseline after the user resumes
+                    sleep(1000); continue
+                }
 
                 val acc = FarmAccessibilityService.instance
                 if (acc == null) { status("Accessibility service is off"); sleep(3000); continue }
@@ -180,9 +185,16 @@ class BotEngine(private val service: BotService) {
         val w = frame.width
         val h = frame.height
 
-        // A dialog or the shop is open (hundreds of "ripe" crate points, or no fields at all): close it.
+        // A dialog or the shop is open (no field block visible): close it, or let the AI handle it.
+        // Nothing else is ever tapped unless the screen looks like the plain farm.
         val quick = LocalFarm.scan(frame)
-        if (quick.ripe.size > 120 || !quick.hasFields) {
+        if (quick.ripe.size > 150) {
+            DebugShots.log(service, "not the farm view (ripe=${quick.ripe.size}); not tapping fields")
+            val close = LocalFarm.findCloseButton(frame)
+            if (close != null) { acc.tap(close.x, close.y); sleep(1200); return true }
+            return false
+        }
+        if (!quick.hasFields) {
             val close = LocalFarm.findCloseButton(frame)
             if (close != null) {
                 status("Closing a window")
@@ -191,6 +203,21 @@ class BotEngine(private val service: BotService) {
                 sleep(1200)
                 return true
             }
+        }
+
+        // Diamond watchdog: on the plain farm view the diamond counter must never change.
+        if (quick.hasFields) {
+            val sig = LocalFarm.diamondSignature(frame)
+            val prev = diamondSig
+            if (prev != null && LocalFarm.signatureDiff(prev, sig) > 6) {
+                DebugShots.log(service, "DIAMOND COUNTER CHANGED - pausing (diff=${LocalFarm.signatureDiff(prev, sig)})")
+                DebugShots.shot(service, "diamonds_changed", frame, quick)
+                BotService.paused = true
+                status("PAUSED: diamond count changed - check the game")
+                diamondSig = sig
+                return true
+            }
+            diamondSig = sig
         }
 
         // Keep the field block in the middle of the screen (zooming and drags can move the map).

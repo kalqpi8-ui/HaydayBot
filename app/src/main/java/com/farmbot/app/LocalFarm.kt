@@ -112,8 +112,16 @@ object LocalFarm {
             }
             sizes += n
         }
+        // Soil (empty or sprouting) points per group: a real field block always has some.
+        // This drops shop crates, menu icons and the yellow speed-up button.
+        val soil = IntArray(sizes.size)
+        for (ry in 0 until rows) for (cx in 0 until cols) {
+            if (keep[ry][cx] && (grid[ry][cx] == Cell.EMPTY || grid[ry][cx] == Cell.GROWING)) soil[comp[ry][cx]]++
+        }
         val biggest = sizes.maxOrNull() ?: 0
-        val good = sizes.indices.filter { sizes[it] >= maxOf(12, (biggest * 0.4).toInt()) }.toSet()
+        val good = sizes.indices.filter {
+            sizes[it] >= maxOf(12, (biggest * 0.4).toInt()) && soil[it] >= maxOf(3, (sizes[it] * 0.15).toInt())
+        }.toSet()
 
         val ripe = mutableListOf<PointF>()
         val empty = mutableListOf<PointF>()
@@ -206,6 +214,24 @@ object LocalFarm {
         if (best.size < 30) return null
         return PointF(best.map { it.x }.average().toFloat(), best.map { it.y }.average().toFloat())
     }
+
+    /**
+     * Fingerprint of the diamond counter's white digits (top right, under the coins):
+     * a 24x12 grid of "is this pixel white". The farm behind the number doesn't affect it.
+     */
+    fun diamondSignature(bmp: Bitmap): BooleanArray {
+        val x0 = (bmp.width * 0.835f).toInt(); val x1 = (bmp.width * 0.885f).toInt()
+        val y0 = (bmp.height * 0.09f).toInt(); val y1 = (bmp.height * 0.16f).toInt()
+        val out = BooleanArray(24 * 12)
+        for (j in 0 until 12) for (i in 0 until 24) {
+            val c = bmp.getPixel(x0 + (x1 - x0) * i / 24, y0 + (y1 - y0) * j / 12)
+            out[j * 24 + i] = minOf((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF) > 225
+        }
+        return out
+    }
+
+    /** Number of grid cells that differ (0-2 when unchanged, many more when a digit changes). */
+    fun signatureDiff(a: BooleanArray, b: BooleanArray): Int = a.indices.count { a[it] != b[it] }
 
     /** Light grey/silver sickle blade. */
     val isSickle: (Int, Int, Int) -> Boolean = { r, g, b ->
