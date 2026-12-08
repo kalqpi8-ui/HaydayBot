@@ -26,6 +26,7 @@ class BotEngine(private val service: BotService) {
     private var consecutiveErrors = 0
     private var goal = Goal.FARM
     private var localMisses = 0
+    private var centerAttempts = 0
     private var menuFails = 0
     private var harvestsSinceSell = 0
     private var surveyText: String? = null
@@ -176,9 +177,31 @@ class BotEngine(private val service: BotService) {
      * false if the AI should take over (no fields visible, a menu didn't open, or it's time to sell).
      */
     private fun localStep(acc: FarmAccessibilityService, frame: Bitmap, sellEnabled: Boolean): Boolean {
-        val scan = LocalFarm.scan(frame)
         val w = frame.width
         val h = frame.height
+
+        // Keep the field block in the middle of the screen (zooming and drags can move the map).
+        val centre = LocalFarm.fieldCentre(frame)
+        val offCentre = centre != null &&
+            (centre.x !in w * 0.3f..w * 0.7f || centre.y !in h * 0.3f..h * 0.7f)
+        if (!offCentre) centerAttempts = 0
+        if (centre != null && offCentre && centerAttempts < 4) {
+            centerAttempts++
+            val target = PointF(w / 2f, h / 2f)
+            // Grab the map at the field block (clamped inside the screen) and pull it to the middle.
+            val from = PointF(centre.x.coerceIn(w * 0.15f, w * 0.85f), centre.y.coerceIn(h * 0.15f, h * 0.85f))
+            val to = PointF(
+                (from.x + (target.x - centre.x)).coerceIn(w * 0.1f, w * 0.9f),
+                (from.y + (target.y - centre.y)).coerceIn(h * 0.1f, h * 0.9f),
+            )
+            status("Centring the fields")
+            DebugShots.log(service, "centre fields: centre=$centre pan $from -> $to")
+            acc.pan(from, to)
+            sleep(1200)
+            return true
+        }
+
+        val scan = LocalFarm.scan(frame)
 
         if (!scan.hasFields) {
             if (localMisses == 0) {

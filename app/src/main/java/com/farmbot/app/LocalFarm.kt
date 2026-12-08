@@ -53,14 +53,14 @@ object LocalFarm {
     }
 
     /** Samples a grid over the safe area and classifies each point (3x3 average). */
-    fun scan(bmp: Bitmap): Scan {
+    fun scan(bmp: Bitmap, fullFrame: Boolean = false): Scan {
         val w = bmp.width
         val h = bmp.height
         val step = (w * 0.012f).toInt().coerceAtLeast(6)
-        val x0 = (w * SAFE_LEFT).toInt()
-        val x1 = (w * SAFE_RIGHT).toInt()
-        val y0 = (h * SAFE_TOP).toInt()
-        val y1 = (h * SAFE_BOTTOM).toInt()
+        val x0 = if (fullFrame) step else (w * SAFE_LEFT).toInt()
+        val x1 = if (fullFrame) w - step else (w * SAFE_RIGHT).toInt()
+        val y0 = if (fullFrame) step else (h * SAFE_TOP).toInt()
+        val y1 = if (fullFrame) h - step else (h * SAFE_BOTTOM).toInt()
         val cols = (x1 - x0) / step + 1
         val rows = (y1 - y0) / step + 1
         val grid = Array(rows) { arrayOfNulls<Cell>(cols) }
@@ -141,6 +141,17 @@ object LocalFarm {
             if (empty.size >= MIN_EMPTY) empty else emptyList(),
             if (growing.size >= MIN_CLUSTER) growing else emptyList(),
         )
+    }
+
+    /**
+     * Where the field block is, using the whole screen (including UI edges), or null.
+     * Ripe and empty points count more than growing ones (sprout colour is less distinctive).
+     */
+    fun fieldCentre(bmp: Bitmap): PointF? {
+        val s = scan(bmp, fullFrame = true)
+        val pts = s.ripe + s.empty + s.growing
+        if (pts.size < MIN_CLUSTER) return null
+        return PointF(pts.map { it.x }.average().toFloat(), pts.map { it.y }.average().toFloat())
     }
 
     /** The point with the most same-kind points around it: the middle of a real free field. */

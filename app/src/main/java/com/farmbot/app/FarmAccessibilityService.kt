@@ -91,6 +91,14 @@ class FarmAccessibilityService : AccessibilityService() {
         return gesture(points, duration)
     }
 
+    /** Drag the map (no press-and-hold, so nothing gets picked up). */
+    fun pan(from: PointF, to: PointF): Boolean {
+        val path = Path().apply { moveTo(from.x, from.y); lineTo(to.x, to.y) }
+        return runGesture(
+            GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 500)).build(), 500
+        )
+    }
+
     /**
      * Two-finger pinch toward the screen centre, which zooms the farm out.
      * Fingers start near opposite corners and end close together.
