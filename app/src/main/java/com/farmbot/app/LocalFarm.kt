@@ -1,0 +1,196 @@
+package com.farmbot.app
+
+import android.graphics.Bitmap
+import android.graphics.PointF
+import kotlin.math.abs
+import kotlin.math.hypot
+
+/**
+ * Fast, local field detection by colour. No API calls.
+ *
+ * Colours measured on the user's farm (LDPlayer, Hay Day):
+ *   ripe wheat   ~ (251,222, 13)  bright yellow
+ *   growing      ~ (125,110, 25)  olive sprouts on soil
+ *   empty soil   ~ (160, 79, 36)  dark orange-brown
+ *   grass        ~ (157,182, 91)  (rejected: blue too high, green > red)
+ *   road         ~ (223,178,118)  (rejected: blue too high)
+ *
+ * Menu offsets, as fractions of screen size, measured from a tap on a field:
+ *   sickle      (-0.126, -0.056)
+ *   wheat seed  (-0.090, -0.173)
+ */
+object LocalFarm {
+
+    enum class Cell { RIPE, GROWING, EMPTY, OTHER }
+
+    data class Scan(
+        val ripe: List<PointF>,
+        val empty: List<PointF>,
+        val growing: List<PointF>,
+    ) {
+        val hasFields get() = ripe.size + empty.size + growing.size >= MIN_CLUSTER
+    }
+
+    const val MIN_CLUSTER = 4
+
+    private const val SICKLE_DX = -0.126f
+    private const val SICKLE_DY = -0.056f
+    private const val SEED_DX = -0.090f
+    private const val SEED_DY = -0.173f
+
+    // Areas covered by game UI (level badge, buttons, coin bar, FarmBot box).
+    private const val SAFE_LEFT = 0.10f
+    private const val SAFE_RIGHT = 0.88f
+    private const val SAFE_TOP = 0.14f
+    private const val SAFE_BOTTOM = 0.86f
+
+    fun classify(r: Int, g: Int, b: Int): Cell = when {
+        r > 200 && g > 160 && b < 90 && r - g < 70 -> Cell.RIPE
+        r in 135..175 && g in 60..92 && b in 18..52 && (r - g) in 65..105 -> Cell.EMPTY
+        b < 45 && r in 95..170 && g in 92..165 && abs(r - g) < 25 -> Cell.GROWING
+        else -> Cell.OTHER
+    }
+
+    /** Samples a grid over the safe area and classifies each point (3x3 average). */
+    fun scan(bmp: Bitmap): Scan {
+        val w = bmp.width
+        val h = bmp.height
+        val step = (w * 0.012f).toInt().coerceAtLeast(6)
+        val x0 = (w * SAFE_LEFT).toInt()
+        val x1 = (w * SAFE_RIGHT).toInt()
+        val y0 = (h * SAFE_TOP).toInt()
+        val y1 = (h * SAFE_BOTTOM).toInt()
+        val cols = (x1 - x0) / step + 1
+        val rows = (y1 - y0) / step + 1
+        val grid = Array(rows) { arrayOfNulls<Cell>(cols) }
+
+        for (ry in 0 until rows) for (cx in 0 until cols) {
+            val x = x0 + cx * step
+            val y = y0 + ry * step
+            var r = 0; var g = 0; var b = 0; var n = 0
+            for (dy in -2..2 step 2) for (dx in -2..2 step 2) {
+                val px = (x + dx).coerceIn(0, w - 1)
+                val py = (y + dy).coerceIn(0, h - 1)
+                val c = bmp.getPixel(px, py)
+                r += (c shr 16) and 0xFF; g += (c shr 8) and 0xFF; b += c and 0xFF; n++
+            }
+            grid[ry][cx] = classify(r / n, g / n, b / n)
+        }
+
+        // 1) Keep points inside a patch of the same kind (filters icons and specks).
+        val keep = Array(rows) { BooleanArray(cols) }
+        for (ry in 0 until rows) for (cx in 0 until cols) {
+            val cell = grid[ry][cx] ?: continue
+            if (cell == Cell.OTHER) continue
+            var same = 0
+            for (dy in -1..1) for (dx in -1..1) {
+                if (dx == 0 && dy == 0) continue
+                if (grid.getOrNull(ry + dy)?.getOrNull(cx + dx) == cell) same++
+            }
+            keep[ry][cx] = same >= 3
+        }
+
+        // 2) Group touching field points; keep only the big blocks (drops road/pen patches).
+        val comp = Array(rows) { IntArray(cols) { -1 } }
+        val sizes = mutableListOf<Int>()
+        for (ry in 0 until rows) for (cx in 0 until cols) {
+            if (!keep[ry][cx] || comp[ry][cx] >= 0) continue
+            val id = sizes.size
+            var n = 0
+            val stack = ArrayDeque<Int>()
+            stack.addLast(ry * cols + cx); comp[ry][cx] = id
+            while (stack.isNotEmpty()) {
+                val v = stack.removeLast(); n++
+                val a = v / cols; val b = v % cols
+                for (dy in -1..1) for (dx in -1..1) {
+                    val y2 = a + dy; val x2 = b + dx
+                    if (y2 in 0 until rows && x2 in 0 until cols && keep[y2][x2] && comp[y2][x2] < 0) {
+                        comp[y2][x2] = id; stack.addLast(y2 * cols + x2)
+                    }
+                }
+            }
+            sizes += n
+        }
+        val biggest = sizes.maxOrNull() ?: 0
+        val good = sizes.indices.filter { sizes[it] >= maxOf(12, (biggest * 0.4).toInt()) }.toSet()
+
+        val ripe = mutableListOf<PointF>()
+        val empty = mutableListOf<PointF>()
+        val growing = mutableListOf<PointF>()
+        for (ry in 0 until rows) for (cx in 0 until cols) {
+            if (!keep[ry][cx] || comp[ry][cx] !in good) continue
+            val p = PointF((x0 + cx * step).toFloat(), (y0 + ry * step).toFloat())
+            when (grid[ry][cx]) {
+                Cell.RIPE -> ripe += p
+                Cell.GROWING -> growing += p
+                Cell.EMPTY -> {
+                    // Soil between sprouts of a planted field is not "empty": skip it.
+                    var nearSprout = false
+                    for (dy in -2..2) for (dx in -2..2) {
+                        if (grid.getOrNull(ry + dy)?.getOrNull(cx + dx) == Cell.GROWING) nearSprout = true
+                    }
+                    if (!nearSprout) empty += p
+                }
+                else -> {}
+            }
+        }
+        return Scan(
+            if (ripe.size >= MIN_CLUSTER) ripe else emptyList(),
+            if (empty.size >= MIN_CLUSTER) empty else emptyList(),
+            if (growing.size >= MIN_CLUSTER) growing else emptyList(),
+        )
+    }
+
+    /** The point closest to the middle of the group: the safest one to tap. */
+    fun tapTarget(points: List<PointF>): PointF {
+        val mx = points.map { it.x }.average().toFloat()
+        val my = points.map { it.y }.average().toFloat()
+        return points.minBy { hypot(it.x - mx, it.y - my) }
+    }
+
+    fun expectedSickle(tap: PointF, w: Int, h: Int) = PointF(tap.x + SICKLE_DX * w, tap.y + SICKLE_DY * h)
+    fun expectedSeed(tap: PointF, w: Int, h: Int) = PointF(tap.x + SEED_DX * w, tap.y + SEED_DY * h)
+
+    /** Centre of matching pixels near [around], or null if there are too few. */
+    fun findNear(bmp: Bitmap, around: PointF, radiusFrac: Float, match: (Int, Int, Int) -> Boolean): PointF? {
+        val rad = (bmp.width * radiusFrac).toInt()
+        var sx = 0L; var sy = 0L; var n = 0
+        val x0 = (around.x.toInt() - rad).coerceAtLeast(0)
+        val x1 = (around.x.toInt() + rad).coerceAtMost(bmp.width - 1)
+        val y0 = (around.y.toInt() - rad).coerceAtLeast(0)
+        val y1 = (around.y.toInt() + rad).coerceAtMost(bmp.height - 1)
+        for (y in y0..y1 step 3) for (x in x0..x1 step 3) {
+            val c = bmp.getPixel(x, y)
+            if (match((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)) { sx += x; sy += y; n++ }
+        }
+        return if (n >= 12) PointF(sx.toFloat() / n, sy.toFloat() / n) else null
+    }
+
+    /** Light grey/silver sickle blade. */
+    val isSickle: (Int, Int, Int) -> Boolean = { r, g, b ->
+        r in 170..235 && g in 165..235 && b in 150..230 && maxOf(r, g, b) - minOf(r, g, b) < 45
+    }
+
+    /** Golden wheat icon in the seed menu. */
+    val isWheatIcon: (Int, Int, Int) -> Boolean = { r, g, b -> r > 215 && g > 170 && b < 80 }
+
+    /**
+     * Orders points into one continuous drag starting next to [start]:
+     * merges points closer than ~3% of the width, then walks nearest-neighbour.
+     */
+    fun dragPath(start: PointF, points: List<PointF>, width: Int, maxPoints: Int = 40): List<PointF> {
+        val minGap = width * 0.03f
+        val merged = mutableListOf<PointF>()
+        for (p in points) if (merged.none { hypot(it.x - p.x, it.y - p.y) < minGap }) merged += p
+        val path = mutableListOf(start)
+        val left = merged.toMutableList()
+        var cur = start
+        while (left.isNotEmpty() && path.size < maxPoints) {
+            val next = left.minBy { hypot(it.x - cur.x, it.y - cur.y) }
+            left.remove(next)
+            path += next
+            cur = next
+        }
+        return path
+    }
+}

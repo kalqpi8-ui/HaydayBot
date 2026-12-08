@@ -49,6 +49,10 @@ class MainActivity : Activity() {
         keepInSilo = findViewById(R.id.keepInSilo)
 
         val p = Prefs.get(this)
+        // The AI is now only used for selling and recovery, so default to the stronger model.
+        if (p.getString(Prefs.MODEL, null) == Prefs.OLD_DEFAULT_MODEL) {
+            p.edit().putString(Prefs.MODEL, Prefs.DEFAULT_MODEL).apply()
+        }
         apiKey.setText(p.getString(Prefs.API_KEY, ""))
         crop.setText(p.getString(Prefs.CROP, Prefs.DEFAULT_CROP))
         model.setText(p.getString(Prefs.MODEL, Prefs.DEFAULT_MODEL))

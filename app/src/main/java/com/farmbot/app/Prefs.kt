@@ -14,7 +14,8 @@ object Prefs {
     const val CALLS_DAY = "calls_day"
     const val CALLS_COUNT = "calls_count"
 
-    const val DEFAULT_MODEL = "claude-haiku-5-5"
+    const val DEFAULT_MODEL = "claude-sonnet-5-5"
+    const val OLD_DEFAULT_MODEL = "claude-haiku-5-5"
     const val DEFAULT_CROP = "wheat"
     const val DEFAULT_MAX_CALLS = 1500
     const val DEFAULT_SELL_PRICE = 1

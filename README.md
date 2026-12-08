@@ -30,13 +30,16 @@ The APK is always signed with the same key, so new builds install over old ones.
 
 ## What it does each cycle
 
-1. **Zoom out** (pinch) as soon as it starts, so all fields are visible.
-2. **Survey:** before touching anything, look over the whole farm and list every ripe field and every empty field (panning or zooming if some are hidden). The overlay shows the count, e.g. "Survey: 12 ripe, 3 empty, 5 growing".
-3. **Farm:** using that list, harvest all ripe crops in one sickle swipe and replant all empty fields.
-4. **Zoom out** again, then **sell** in the roadside shop: collect coins from sold crates, then put the crop on sale in empty crates at the set price (default 1 coin), always keeping the set amount in the silo for replanting (default 20).
-5. Close the shop, zoom out, and survey again. If nothing is ripe, it waits until the crops are ready.
+Farming runs **locally, without the AI**, so it is fast and repeatable:
 
-Selling can be turned off, and the price and silo reserve changed, on the settings screen.
+1. **Zoom out** once at start.
+2. **Scan** the screen every few seconds and classify the fields by colour (measured on this farm): ripe wheat is bright yellow, growing sprouts are olive, empty soil is dark orange-brown. Roads, the animal pen and icons are filtered out.
+3. **Harvest:** tap the middle ripe field, find the sickle next to it, and drag it over every ripe spot in one swipe.
+4. **Plant:** tap an empty field, find the wheat seed in the menu, and drag it over every empty spot.
+5. While everything is growing it just re-checks every 5 seconds (no API calls).
+6. **Sell** (every 3 harvests, if enabled): the AI opens the roadside shop and puts wheat on sale at 1 coin, keeping the silo reserve.
+
+The AI is also called if the fields can't be found or a menu doesn't open (pop-ups, level-ups).
 
 ## How it works
 

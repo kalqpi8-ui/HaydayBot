@@ -18,12 +18,16 @@ class BotEngine(private val service: BotService) {
         private const val TAG = "FarmBot"
         private const val HISTORY = 6
         private const val MAX_FAILS_BEFORE_BACKOFF = 3
+        private const val SELL_EVERY_HARVESTS = 3
     }
 
     private val prefs = Prefs.get(service)
     private val history = ArrayDeque<String>()
     private var consecutiveErrors = 0
-    private var goal = Goal.SURVEY
+    private var goal = Goal.FARM
+    private var localMisses = 0
+    private var menuFails = 0
+    private var harvestsSinceSell = 0
     private var surveyText: String? = null
     private var surveyRetries = 0
     private var harvestedSinceSell = true   // sell once right after starting
@@ -63,10 +67,13 @@ class BotEngine(private val service: BotService) {
                     continue
                 }
 
-                if (!takeBudget()) { status("Daily API limit reached, waiting"); sleep(60_000); continue }
-
                 val frame = service.capture()
                 if (frame == null) { status("No screenshot yet"); sleep(1000); continue }
+
+                // Fast path: harvest/plant by colour detection, no API call.
+                if (goal == Goal.FARM && localStep(acc, frame, sellEnabled)) continue
+
+                if (!takeBudget()) { status("Daily API limit reached, waiting"); sleep(60_000); continue }
 
                 status("${goal.name}: looking at the screen…")
                 val decision = vision.decide(
@@ -104,13 +111,14 @@ class BotEngine(private val service: BotService) {
                                 switchGoal(Goal.SELL)
                             } else {
                                 zoomOut(acc)
-                                switchGoal(Goal.SURVEY)
+                                switchGoal(Goal.FARM)
                             }
                         }
                         Goal.SELL -> {
                             harvestedSinceSell = false
+                            harvestsSinceSell = 0
                             zoomOut(acc)
-                            switchGoal(Goal.SURVEY)
+                            switchGoal(Goal.FARM)
                         }
                         Goal.SURVEY -> switchGoal(Goal.FARM)
                     }
@@ -161,6 +169,75 @@ class BotEngine(private val service: BotService) {
             }
             sleep(350 + Random.nextLong(300))
         }
+    }
+
+    /**
+     * One step of the local loop. Returns true if it handled this turn,
+     * false if the AI should take over (no fields visible, a menu didn't open, or it's time to sell).
+     */
+    private fun localStep(acc: FarmAccessibilityService, frame: Bitmap, sellEnabled: Boolean): Boolean {
+        val scan = LocalFarm.scan(frame)
+        val w = frame.width
+        val h = frame.height
+
+        if (!scan.hasFields) {
+            localMisses++
+            if (localMisses >= 3) { localMisses = 0; status("Fields not visible, asking AI"); return false }
+            status("Looking for fields…")
+            sleep(1500)
+            return true
+        }
+        localMisses = 0
+
+        if (scan.ripe.isNotEmpty()) {
+            status("Harvesting (${scan.ripe.size} ripe spots)")
+            val target = LocalFarm.tapTarget(scan.ripe)
+            acc.tap(target.x, target.y)
+            sleep(700)
+            val menu = service.capture() ?: return true
+            val sickle = LocalFarm.findNear(menu, LocalFarm.expectedSickle(target, w, h), 0.06f, LocalFarm.isSickle)
+            if (sickle == null) return menuFailed()
+            menuFails = 0
+            acc.swipe(LocalFarm.dragPath(sickle, scan.ripe, w))
+            harvestedSinceSell = true
+            harvestsSinceSell++
+            sleep(1800) // let the "+N" animations finish
+            return true
+        }
+
+        if (scan.empty.isNotEmpty()) {
+            status("Planting (${scan.empty.size} empty spots)")
+            val target = LocalFarm.tapTarget(scan.empty)
+            acc.tap(target.x, target.y)
+            sleep(700)
+            val menu = service.capture() ?: return true
+            val seed = LocalFarm.findNear(menu, LocalFarm.expectedSeed(target, w, h), 0.06f, LocalFarm.isWheatIcon)
+            if (seed == null) return menuFailed()
+            menuFails = 0
+            acc.swipe(LocalFarm.dragPath(seed, scan.empty, w))
+            sleep(1500)
+            return true
+        }
+
+        // Everything is growing.
+        if (sellEnabled && harvestsSinceSell >= SELL_EVERY_HARVESTS) {
+            status("Time to sell")
+            zoomOut(acc)
+            switchGoal(Goal.SELL)
+            return false
+        }
+        status("${scan.growing.size} growing spots, checking every 5 s")
+        sleep(5000)
+        return true
+    }
+
+    /** The sickle/seed menu didn't appear where expected. After two misses, let the AI look. */
+    private fun menuFailed(): Boolean {
+        menuFails++
+        if (menuFails >= 2) { menuFails = 0; status("Menu not found, asking AI"); return false }
+        status("Menu not found, retrying")
+        sleep(1200)
+        return true
     }
 
     /**

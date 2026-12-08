@@ -85,8 +85,8 @@ class FarmAccessibilityService : AccessibilityService() {
                 (points[i].y - points[i - 1].y).toDouble()
             ).toFloat()
         }
-        // About 1.2 px per ms, at least 300 ms, capped well under Android's limit.
-        val duration = (length / 1.2f).toLong().coerceIn(300L, 20_000L)
+        // About 0.8 px per ms so the game registers every field, at least 400 ms.
+        val duration = (length / 0.8f).toLong().coerceIn(400L, 20_000L)
         return gesture(points, duration)
     }
 
