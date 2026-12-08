@@ -78,6 +78,8 @@ class BotEngine(private val service: BotService) {
 
                 // Fast path: harvest/plant by colour detection, no API call.
                 if (goal == Goal.FARM && localStep(acc, frame, sellEnabled)) continue
+                // Fast path: once the shop is open, sell locally (the AI only opens the shop).
+                if (goal == Goal.SELL && localSell(acc, frame)) continue
 
                 if (!takeBudget()) { status("Daily API limit reached, waiting"); sleep(60_000); continue }
 
@@ -309,6 +311,71 @@ class BotEngine(private val service: BotService) {
         }
         status("${scan.growing.size} growing spots, checking every 5 s")
         sleep(5000)
+        return true
+    }
+
+    /**
+     * Sells in the roadside shop with fixed button positions: for each crate, tap it;
+     * on the New Sale screen pick wheat (quantity 10), press "<<" for the minimum price,
+     * tick the free advert, and Put on sale. Sold crates are tapped to collect coins.
+     * Returns false if the shop isn't open (the AI then opens it).
+     */
+    private fun localSell(acc: FarmAccessibilityService, frame: Bitmap): Boolean {
+        fun tapAt(p: PointF, f: Bitmap) { val q = LocalShop.px(p, f); acc.tap(q.x, q.y) }
+
+        if (LocalShop.isNewSaleOpen(frame)) {         // left over from earlier: close it
+            tapAt(LocalShop.SALE_CLOSE, frame); sleep(1000); return true
+        }
+        if (!LocalShop.isShopOpen(frame)) return false
+
+        // About 10 extra wheat per harvest of this farm, so list one crate per harvest (at least 1).
+        val toList = harvestsSinceSell.coerceIn(1, 10)
+        var listed = 0
+        var advertised = false
+        status("Selling: up to $toList crate(s)")
+        DebugShots.log(service, "shop open, listing up to $toList crate(s)")
+
+        for (crate in LocalShop.CRATES) {
+            if (!BotService.running || BotService.paused || listed >= toList) break
+            var f = service.capture() ?: break
+            tapAt(crate, f); sleep(900)
+            f = service.capture() ?: break
+            if (LocalShop.isShopOpen(f)) {
+                // Sold crate: the tap collected the coins; tap again to start a new sale there.
+                tapAt(crate, f); sleep(900)
+                f = service.capture() ?: break
+            }
+            if (LocalShop.isNewSaleOpen(f)) {
+                if (!LocalShop.firstItemIsWheat(f)) {
+                    DebugShots.log(service, "no wheat in the silo list, stop selling")
+                    DebugShots.shot(service, "sell_nowheat", f, null)
+                    tapAt(LocalShop.SALE_CLOSE, f); sleep(900)
+                    break
+                }
+                tapAt(LocalShop.FIRST_ITEM, f); sleep(500)       // wheat, quantity defaults to 10
+                tapAt(LocalShop.PRICE_MIN, f); sleep(400)        // price straight to minimum
+                val g = service.capture() ?: break
+                if (!advertised && !LocalShop.advertCostsDiamonds(g)) {
+                    tapAt(LocalShop.ADVERTISE, g); sleep(400)
+                    advertised = true
+                }
+                val h = service.capture() ?: break
+                DebugShots.shot(service, "sell_before_put", h, null)
+                tapAt(LocalShop.PUT_ON_SALE, h); sleep(1200)
+                listed++
+                DebugShots.log(service, "listed crate ${listed}/$toList (advert=$advertised)")
+            } else {
+                // Some other window (e.g. Edit Sale on a crate already listed): close it.
+                LocalFarm.findCloseButton(f)?.let { acc.tap(it.x, it.y); sleep(900) }
+            }
+        }
+
+        // Close the shop and go back to farming.
+        service.capture()?.let { f -> if (LocalShop.isShopOpen(f)) { tapAt(LocalShop.SHOP_CLOSE, f); sleep(1000) } }
+        status("Sold $listed crate(s)")
+        harvestedSinceSell = false
+        harvestsSinceSell = 0
+        switchGoal(Goal.FARM)
         return true
     }
 

@@ -65,7 +65,7 @@ class VisionClient(private val apiKey: String, private val model: String) {
         val goalText = when (goal) {
             Goal.SURVEY -> "CURRENT GOAL: SURVEY - do not harvest or plant yet. List every field: which have ripe ${settings.crop}, which are empty, how many are still growing." 
             Goal.FARM -> "CURRENT GOAL: FARM - harvest ripe ${settings.crop} and replant empty fields with ${settings.crop}."
-            Goal.SELL -> "CURRENT GOAL: SELL - in the roadside shop, sell ${settings.crop} at ${settings.sellPrice} coin each, keeping at least ${settings.keepInSilo} ${settings.crop} in the silo."
+            Goal.SELL -> "CURRENT GOAL: SELL - your only job is to OPEN the roadside shop (tap the market stall with the red-and-white awning). The bot does the selling itself once the shop window is open. If a different window is open, close it with its red X first."
         }
         val userText = """
             $goalText
