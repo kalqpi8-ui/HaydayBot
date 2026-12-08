@@ -23,6 +23,12 @@ object Prefs {
 
     const val HAYDAY_PACKAGE = "com.supercell.hayday"
 
+    /** e.g. "0.8 · build 8", from the APK itself. */
+    fun version(ctx: Context): String = runCatching {
+        @Suppress("DEPRECATION")
+        ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "?"
+    }.getOrDefault("?")
+
     fun get(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences("farmbot", Context.MODE_PRIVATE)
 }

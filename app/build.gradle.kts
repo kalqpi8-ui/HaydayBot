@@ -11,8 +11,10 @@ android {
         applicationId = "com.farmbot.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.7"
+        // Version follows the GitHub Actions build number, so the app and the release match.
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+        versionCode = 100 + build
+        versionName = "0.8 · build $build"
     }
 
     // Fixed key so every GitHub build installs over the previous one.

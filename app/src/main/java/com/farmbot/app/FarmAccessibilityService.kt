@@ -32,6 +32,7 @@ class FarmAccessibilityService : AccessibilityService() {
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val version by lazy { "v" + Prefs.version(this).replace(" · build ", "·b") }
     private var overlay: LinearLayout? = null
     private var statusText: TextView? = null
     private var pauseButton: TextView? = null
@@ -40,7 +41,7 @@ class FarmAccessibilityService : AccessibilityService() {
         override fun run() {
             val running = BotService.running
             overlay?.visibility = if (running) android.view.View.VISIBLE else android.view.View.GONE
-            statusText?.text = "FarmBot: " + BotService.status.take(60)
+            statusText?.text = "FarmBot ${version}: " + BotService.status.take(60)
             pauseButton?.text = if (BotService.paused) "▶ Resume" else "⏸ Pause"
             main.postDelayed(this, 1000)
         }

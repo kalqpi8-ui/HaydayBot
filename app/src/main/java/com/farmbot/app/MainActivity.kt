@@ -87,7 +87,7 @@ class MainActivity : Activity() {
     private fun updateStatus() {
         val a11y = if (FarmAccessibilityService.instance != null) "ON" else "OFF"
         val bot = if (BotService.running) BotService.status else "Stopped"
-        statusView.text = "Accessibility: $a11y\nBot: $bot"
+        statusView.text = "FarmBot v${Prefs.version(this)}\nAccessibility: $a11y\nBot: $bot"
     }
 
     private fun save() {
