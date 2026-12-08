@@ -13,11 +13,11 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Annotated screenshots + a text log, copied (with root) to /sdcard/Pictures/FarmBot,
+ * Annotated screenshots + a text log, copied (with root) to /mnt/shared/Pictures/FarmBot,
  * which LDPlayer shares with Windows at Documents\XuanZhi9\Pictures\FarmBot.
  */
 object DebugShots {
-    private const val SHARED_DIR = "/sdcard/Pictures/FarmBot"
+    private const val SHARED_DIR = "/mnt/shared/Pictures/FarmBot"
     private const val KEEP = 30
     private val stamp get() = SimpleDateFormat("HHmmss_SSS", Locale.US).format(Date())
 
