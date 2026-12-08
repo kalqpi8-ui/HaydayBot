@@ -180,6 +180,19 @@ class BotEngine(private val service: BotService) {
         val w = frame.width
         val h = frame.height
 
+        // A dialog or the shop is open (hundreds of "ripe" crate points, or no fields at all): close it.
+        val quick = LocalFarm.scan(frame)
+        if (quick.ripe.size > 120 || !quick.hasFields) {
+            val close = LocalFarm.findCloseButton(frame)
+            if (close != null) {
+                status("Closing a window")
+                DebugShots.log(service, "close button at $close (ripe=${quick.ripe.size})")
+                acc.tap(close.x, close.y)
+                sleep(1200)
+                return true
+            }
+        }
+
         // Keep the field block in the middle of the screen (zooming and drags can move the map).
         val centre = LocalFarm.fieldCentre(frame)
         val offCentre = centre != null &&

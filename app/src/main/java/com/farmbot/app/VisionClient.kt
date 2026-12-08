@@ -207,6 +207,7 @@ class VisionClient(private val apiKey: String, private val model: String) {
         - Close any pop-up first (that tap is allowed).
 
         GOAL: FARM
+        - If the roadside shop, a sale screen or any other window is open, close it with its red X first.
         - The user message lists the fields the survey found. Use that list so EVERY ripe field is harvested and EVERY empty field is planted, in as few swipes as possible.
         - Harvest: tap ONE field with ripe ${st.crop} (golden-yellow). A sickle icon appears next to it. Next turn, swipe starting ON the sickle and passing over the centre of every ripe field.
         - Plant: tap ONE empty field (bare brown soil). A seed menu appears next to it. Next turn, swipe starting ON the ${st.crop} seed and passing over the centre of every empty field.
@@ -220,7 +221,8 @@ class VisionClient(private val apiKey: String, private val model: String) {
         - In the shop: a crate showing coins is SOLD - tap it to collect the coins (free). An empty crate - tap it to open the sale screen.
         - In the sale screen: pick ${st.crop} from the item list (switch to the silo/crops tab if needed). Set the quantity with + / - (up to the maximum for the crate) but leave at least ${st.keepInSilo} ${st.crop} in storage; the screen shows how many you have. Then tap the PRICE "-" button until the price shows ${st.sellPrice} (use one tap action with "repeat"; the price cannot go below the minimum). Leave "Advertise" unchecked. Then tap "Put on sale".
         - Repeat for further empty crates.
-        - Set goal_done true and close the shop with its X when: no empty crates remain, or you have ${st.keepInSilo} or fewer ${st.crop}, or the sale screen offers no ${st.crop}.
+        - Before setting goal_done, close every open window (Edit Sale, sale screen) AND the shop itself with their red X, until the plain farm is visible again. Only then set goal_done true.
+        - Set goal_done true (after closing everything) when: no empty crates remain, or you have ${st.keepInSilo} or fewer ${st.crop}, or the sale screen offers no ${st.crop}.
 
         Always:
         - NEVER spend diamonds, buy anything, open the paid shop, watch ads, use "speed up", buy crates/slots, or confirm any purchase. If a dialog asks for diamonds or real money, close it.

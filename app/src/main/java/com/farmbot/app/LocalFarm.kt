@@ -185,6 +185,28 @@ object LocalFarm {
         return if (n >= 12) PointF(sx.toFloat() / n, sy.toFloat() / n) else null
     }
 
+    /**
+     * The red round close button (X) of a dialog or the shop, or null.
+     * Searched in the upper middle (red notification badges sit at the far right edge).
+     * Only call this when the screen is clearly not the plain farm view.
+     */
+    fun findCloseButton(bmp: Bitmap): PointF? {
+        val w = bmp.width
+        val h = bmp.height
+        val step = maxOf(2, w / 300)
+        val pts = mutableListOf<PointF>()
+        for (y in 0 until (h * 0.45f).toInt() step step) for (x in (w * 0.3f).toInt() until (w * 0.9f).toInt() step step) {
+            val c = bmp.getPixel(x, y)
+            val r = (c shr 16) and 0xFF; val g = (c shr 8) and 0xFF; val b = c and 0xFF
+            if (r > 205 && g < 90 && b < 110 && b >= g) pts += PointF(x.toFloat(), y.toFloat())
+        }
+        if (pts.size < 30) return null
+        val rad = w * 0.04f
+        val best = pts.map { p -> pts.filter { abs(it.x - p.x) < rad && abs(it.y - p.y) < rad } }.maxBy { it.size }
+        if (best.size < 30) return null
+        return PointF(best.map { it.x }.average().toFloat(), best.map { it.y }.average().toFloat())
+    }
+
     /** Light grey/silver sickle blade. */
     val isSickle: (Int, Int, Int) -> Boolean = { r, g, b ->
         r in 170..235 && g in 165..235 && b in 150..230 && maxOf(r, g, b) - minOf(r, g, b) < 45
