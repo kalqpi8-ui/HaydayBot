@@ -28,6 +28,15 @@ The APK is always signed with the same key, so new builds install over old ones.
    - Without root, turn FarmBot on in Accessibility (button 1) first, then accept the screen-capture prompt.
 4. Hay Day opens. A small green box at the bottom-left shows what the bot is doing and has a **Pause** button. Stop it from the notification or the app.
 
+## What it does each cycle
+
+1. **Zoom out** (pinch) as soon as it starts, so all fields are visible.
+2. **Farm:** harvest ripe crops and replant empty fields.
+3. **Zoom out** again, then **sell** in the roadside shop: collect coins from sold crates, then put the crop on sale in empty crates at the set price (default 1 coin), always keeping the set amount in the silo for replanting (default 20).
+4. Close the shop, wait for the crops to grow, and start again at step 2 (zooming out first).
+
+Selling can be turned off, and the price and silo reserve changed, on the settings screen.
+
 ## How it works
 
 | Part | File |

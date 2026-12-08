@@ -90,6 +90,48 @@ class FarmAccessibilityService : AccessibilityService() {
         return gesture(points, duration)
     }
 
+    /**
+     * Two-finger pinch toward the screen centre, which zooms the farm out.
+     * Fingers start near opposite corners and end close together.
+     */
+    fun pinchZoomOut(): Boolean {
+        val metrics = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        getSystemService(WindowManager::class.java).defaultDisplay.getRealMetrics(metrics)
+        val w = metrics.widthPixels.toFloat()
+        val h = metrics.heightPixels.toFloat()
+        val cx = w / 2f
+        val cy = h / 2f
+        val dx = w * 0.30f
+        val dy = h * 0.30f
+        val gap = 30f
+
+        val a = Path().apply { moveTo(cx - dx, cy - dy); lineTo(cx - gap, cy - gap) }
+        val b = Path().apply { moveTo(cx + dx, cy + dy); lineTo(cx + gap, cy + gap) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(a, 0, 450))
+            .addStroke(GestureDescription.StrokeDescription(b, 0, 450))
+            .build()
+        return runGesture(gesture, 450)
+    }
+
+    private fun runGesture(gesture: GestureDescription, durationMs: Long): Boolean {
+        val latch = CountDownLatch(1)
+        var ok = false
+        val dispatched = dispatchGesture(gesture, object : AccessibilityService.GestureResultCallback() {
+            override fun onCompleted(g: GestureDescription?) {
+                ok = true; latch.countDown()
+            }
+
+            override fun onCancelled(g: GestureDescription?) {
+                latch.countDown()
+            }
+        }, main)
+        if (!dispatched) return false
+        latch.await(durationMs + 3000, TimeUnit.MILLISECONDS)
+        return ok
+    }
+
     private fun gesture(points: List<PointF>, durationMs: Long): Boolean {
         val path = Path()
         path.moveTo(points[0].x, points[0].y)

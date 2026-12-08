@@ -11,8 +11,8 @@ android {
         applicationId = "com.farmbot.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
     }
 
     // Fixed key so every GitHub build installs over the previous one.

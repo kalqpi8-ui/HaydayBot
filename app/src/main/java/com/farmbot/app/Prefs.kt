@@ -8,12 +8,17 @@ object Prefs {
     const val CROP = "crop"
     const val MODEL = "model"
     const val MAX_CALLS = "max_calls"
+    const val SELL_ENABLED = "sell_enabled"
+    const val SELL_PRICE = "sell_price"
+    const val KEEP_IN_SILO = "keep_in_silo"
     const val CALLS_DAY = "calls_day"
     const val CALLS_COUNT = "calls_count"
 
     const val DEFAULT_MODEL = "claude-haiku-5-5"
     const val DEFAULT_CROP = "wheat"
     const val DEFAULT_MAX_CALLS = 1500
+    const val DEFAULT_SELL_PRICE = 1
+    const val DEFAULT_KEEP_IN_SILO = 20
 
     const val HAYDAY_PACKAGE = "com.supercell.hayday"
 

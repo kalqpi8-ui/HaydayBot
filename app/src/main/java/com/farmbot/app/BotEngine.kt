@@ -23,13 +23,22 @@ class BotEngine(private val service: BotService) {
     private val prefs = Prefs.get(service)
     private val history = ArrayDeque<String>()
     private var consecutiveErrors = 0
+    private var goal = Goal.FARM
+    private var harvestedSinceSell = true   // sell once right after starting
+    private var stepsInGoal = 0
 
     fun run() {
         val vision = VisionClient(
             prefs.getString(Prefs.API_KEY, "") ?: "",
             prefs.getString(Prefs.MODEL, Prefs.DEFAULT_MODEL) ?: Prefs.DEFAULT_MODEL
         )
-        val crop = prefs.getString(Prefs.CROP, Prefs.DEFAULT_CROP) ?: Prefs.DEFAULT_CROP
+        val settings = BotSettings(
+            crop = prefs.getString(Prefs.CROP, Prefs.DEFAULT_CROP) ?: Prefs.DEFAULT_CROP,
+            sellPrice = prefs.getInt(Prefs.SELL_PRICE, Prefs.DEFAULT_SELL_PRICE),
+            keepInSilo = prefs.getInt(Prefs.KEEP_IN_SILO, Prefs.DEFAULT_KEEP_IN_SILO),
+        )
+        val sellEnabled = prefs.getBoolean(Prefs.SELL_ENABLED, true)
+        var zoomedAtStart = false
 
         while (BotService.running) {
             try {
@@ -44,13 +53,22 @@ class BotEngine(private val service: BotService) {
                     sleep(3000); continue
                 }
 
+                // First thing after starting: zoom all the way out.
+                if (!zoomedAtStart) {
+                    status("Zooming out")
+                    zoomOut(acc)
+                    zoomedAtStart = true
+                    continue
+                }
+
                 if (!takeBudget()) { status("Daily API limit reached, waiting"); sleep(60_000); continue }
 
                 val frame = service.capture()
                 if (frame == null) { status("No screenshot yet"); sleep(1000); continue }
 
-                status("Looking at the screen…")
-                val decision = vision.decide(frame, crop, history.toList())
+                status("${goal.name}: looking at the screen…")
+                val decision = vision.decide(frame, goal, settings, history.toList())
+                stepsInGoal++
                 consecutiveErrors = 0
                 Dataset.save(service, frame, decision.raw)
                 remember(decision)
@@ -58,13 +76,41 @@ class BotEngine(private val service: BotService) {
 
                 if (decision.screen == "not_hayday") { sleep(5000); continue }
 
-                if (decision.actions.isEmpty()) {
-                    waitWithCountdown(decision.nextCheckSeconds.coerceIn(5, 900), decision.note)
+                if (decision.actions.isNotEmpty()) {
+                    status(decision.note.ifEmpty { "Acting" })
+                    execute(acc, decision, frame)
+                    if (goal == Goal.FARM) harvestedSinceSell = true
+                }
+
+                // A goal that drags on (e.g. can't find the shop) is ended after 25 steps.
+                val done = decision.goalDone || stepsInGoal >= 25 ||
+                    (decision.actions.isEmpty() && decision.screen == "farm" && goal == Goal.FARM)
+                if (done) {
+                    when (goal) {
+                        Goal.FARM -> {
+                            if (sellEnabled && harvestedSinceSell) {
+                                status("Farming done, zooming out to sell")
+                                zoomOut(acc)
+                                switchGoal(Goal.SELL)
+                            } else {
+                                waitWithCountdown(decision.nextCheckSeconds.coerceIn(5, 900), decision.note)
+                                zoomOut(acc)
+                                stepsInGoal = 0
+                            }
+                        }
+                        Goal.SELL -> {
+                            harvestedSinceSell = false
+                            switchGoal(Goal.FARM)
+                            zoomOut(acc)
+                        }
+                    }
                     continue
                 }
 
-                status(decision.note.ifEmpty { "Acting" })
-                execute(acc, decision, frame)
+                if (decision.actions.isEmpty()) {
+                    waitWithCountdown(decision.nextCheckSeconds.coerceIn(3, 900), decision.note)
+                    continue
+                }
                 sleep(1800 + Random.nextLong(700)) // let menus and animations settle
             } catch (e: InterruptedException) {
                 break
@@ -87,10 +133,17 @@ class BotEngine(private val service: BotService) {
             if (FarmAccessibilityService.foregroundPackage != Prefs.HAYDAY_PACKAGE) return
             when (action) {
                 is Action.Tap -> {
-                    val x = action.x * sx + jitter()
-                    val y = action.y * sy + jitter()
-                    if (!acc.tap(x, y)) runCatching { Root.tap(x, y) }
+                    val x = action.x * sx
+                    val y = action.y * sy
+                    repeat(action.repeat) {
+                        if (!BotService.running) return
+                        val jx = x + jitter()
+                        val jy = y + jitter()
+                        if (!acc.tap(jx, jy)) runCatching { Root.tap(jx, jy) }
+                        if (action.repeat > 1) sleep(120 + Random.nextLong(80))
+                    }
                 }
+                is Action.ZoomOut -> zoomOut(acc)
                 is Action.Swipe -> {
                     val pts = action.points.map { PointF(it.x * sx + jitter(), it.y * sy + jitter()) }
                     acc.swipe(pts)
@@ -100,17 +153,34 @@ class BotEngine(private val service: BotService) {
         }
     }
 
+    /** Pinch out a few times so the whole farm is visible. Extra pinches at max zoom do nothing. */
+    private fun zoomOut(acc: FarmAccessibilityService) {
+        repeat(3) {
+            acc.pinchZoomOut()
+            sleep(500)
+        }
+        sleep(800)
+    }
+
+    private fun switchGoal(next: Goal) {
+        goal = next
+        stepsInGoal = 0
+        history.addLast("--- switched goal to ${next.name} ---")
+        while (history.size > HISTORY) history.removeFirst()
+    }
+
     private fun jitter() = Random.nextInt(-3, 4).toFloat()
 
     private fun remember(d: Decision) {
         val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         val acts = d.actions.joinToString(", ") {
             when (it) {
-                is Action.Tap -> "tap(${it.x.toInt()},${it.y.toInt()})"
+                is Action.Tap -> "tap(${it.x.toInt()},${it.y.toInt()})" + if (it.repeat > 1) "x${it.repeat}" else ""
+                is Action.ZoomOut -> "zoom_out"
                 is Action.Swipe -> "swipe(${it.points.size} pts)"
             }
         }.ifEmpty { "no action" }
-        history.addLast("[$time] ${d.screen}: ${d.note} -> $acts")
+        history.addLast("[$time] ${goal.name} ${d.screen}: ${d.note} -> $acts" + if (d.goalDone) " [goal done]" else "")
         while (history.size > HISTORY) history.removeFirst()
     }
 

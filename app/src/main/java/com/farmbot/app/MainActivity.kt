@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
@@ -23,6 +24,9 @@ class MainActivity : Activity() {
     private lateinit var crop: EditText
     private lateinit var model: EditText
     private lateinit var maxCalls: EditText
+    private lateinit var sellEnabled: CheckBox
+    private lateinit var sellPrice: EditText
+    private lateinit var keepInSilo: EditText
 
     private val refresh = object : Runnable {
         override fun run() {
@@ -40,12 +44,18 @@ class MainActivity : Activity() {
         crop = findViewById(R.id.crop)
         model = findViewById(R.id.model)
         maxCalls = findViewById(R.id.maxCalls)
+        sellEnabled = findViewById(R.id.sellEnabled)
+        sellPrice = findViewById(R.id.sellPrice)
+        keepInSilo = findViewById(R.id.keepInSilo)
 
         val p = Prefs.get(this)
         apiKey.setText(p.getString(Prefs.API_KEY, ""))
         crop.setText(p.getString(Prefs.CROP, Prefs.DEFAULT_CROP))
         model.setText(p.getString(Prefs.MODEL, Prefs.DEFAULT_MODEL))
         maxCalls.setText(p.getInt(Prefs.MAX_CALLS, Prefs.DEFAULT_MAX_CALLS).toString())
+        sellEnabled.isChecked = p.getBoolean(Prefs.SELL_ENABLED, true)
+        sellPrice.setText(p.getInt(Prefs.SELL_PRICE, Prefs.DEFAULT_SELL_PRICE).toString())
+        keepInSilo.setText(p.getInt(Prefs.KEEP_IN_SILO, Prefs.DEFAULT_KEEP_IN_SILO).toString())
 
         findViewById<Button>(R.id.btnAccessibility).setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -82,6 +92,9 @@ class MainActivity : Activity() {
             .putString(Prefs.CROP, crop.text.toString().trim().ifEmpty { Prefs.DEFAULT_CROP })
             .putString(Prefs.MODEL, model.text.toString().trim().ifEmpty { Prefs.DEFAULT_MODEL })
             .putInt(Prefs.MAX_CALLS, maxCalls.text.toString().toIntOrNull() ?: Prefs.DEFAULT_MAX_CALLS)
+            .putBoolean(Prefs.SELL_ENABLED, sellEnabled.isChecked)
+            .putInt(Prefs.SELL_PRICE, (sellPrice.text.toString().toIntOrNull() ?: Prefs.DEFAULT_SELL_PRICE).coerceAtLeast(1))
+            .putInt(Prefs.KEEP_IN_SILO, (keepInSilo.text.toString().toIntOrNull() ?: Prefs.DEFAULT_KEEP_IN_SILO).coerceAtLeast(0))
             .apply()
     }
 

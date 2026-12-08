@@ -41,6 +41,35 @@
             android:hint="wheat"
             android:singleLine="true" />
 
+        <CheckBox
+            android:id="@+id/sellEnabled"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingTop="12dp"
+            android:text="After farming, sell the crop in the roadside shop" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Sell price (coins per item)" />
+        <EditText
+            android:id="@+id/sellPrice"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="number"
+            android:singleLine="true" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Always keep this many in the silo (for replanting)" />
+        <EditText
+            android:id="@+id/keepInSilo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="number"
+            android:singleLine="true" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

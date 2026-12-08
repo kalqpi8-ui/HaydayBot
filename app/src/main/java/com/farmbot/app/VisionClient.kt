@@ -15,9 +15,16 @@ import java.net.URL
 import kotlin.math.roundToInt
 
 sealed class Action {
-    data class Tap(val x: Float, val y: Float) : Action()
+    /** Tap once, or [repeat] times in a row (e.g. a price "-" button). */
+    data class Tap(val x: Float, val y: Float, val repeat: Int = 1) : Action()
     data class Swipe(val points: List<PointF>) : Action()
+    object ZoomOut : Action()
 }
+
+/** What the bot is trying to do right now. */
+enum class Goal { FARM, SELL }
+
+data class BotSettings(val crop: String, val sellPrice: Int, val keepInSilo: Int)
 
 /** One answer from the vision model. Coordinates are in the sent image's pixels. */
 data class Decision(
@@ -25,6 +32,7 @@ data class Decision(
     val actions: List<Action>,
     val nextCheckSeconds: Int,
     val note: String,
+    val goalDone: Boolean,
     val raw: String,
     val imageWidth: Int,
     val imageHeight: Int,
@@ -38,7 +46,7 @@ class VisionClient(private val apiKey: String, private val model: String) {
         private const val GRID = 64
     }
 
-    fun decide(frame: Bitmap, crop: String, history: List<String>): Decision {
+    fun decide(frame: Bitmap, goal: Goal, settings: BotSettings, history: List<String>): Decision {
         val w = SEND_WIDTH
         val h = (frame.height * SEND_WIDTH.toFloat() / frame.width).roundToInt()
         val image = drawGrid(Bitmap.createScaledBitmap(frame, w, h, true))
@@ -49,8 +57,12 @@ class VisionClient(private val apiKey: String, private val model: String) {
         val historyText = if (history.isEmpty()) "(none yet)"
         else history.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
 
+        val goalText = when (goal) {
+            Goal.FARM -> "CURRENT GOAL: FARM - harvest ripe ${settings.crop} and replant empty fields with ${settings.crop}."
+            Goal.SELL -> "CURRENT GOAL: SELL - in the roadside shop, sell ${settings.crop} at ${settings.sellPrice} coin each, keeping at least ${settings.keepInSilo} ${settings.crop} in the silo."
+        }
         val userText = """
-            Crop to plant: $crop
+            $goalText
             Your recent steps (oldest first):
             $historyText
 
@@ -60,7 +72,7 @@ class VisionClient(private val apiKey: String, private val model: String) {
         val body = JSONObject()
             .put("model", model)
             .put("max_tokens", 1024)
-            .put("system", systemPrompt(w, h, crop))
+            .put("system", systemPrompt(w, h, settings))
             .put("messages", JSONArray().put(
                 JSONObject().put("role", "user").put("content", JSONArray()
                     .put(JSONObject().put("type", "image").put("source", JSONObject()
@@ -108,8 +120,10 @@ class VisionClient(private val apiKey: String, private val model: String) {
                 "tap" -> {
                     val x = a.optDouble("x", -1.0).toFloat()
                     val y = a.optDouble("y", -1.0).toFloat()
-                    if (x in 0f..w.toFloat() && y in 0f..h.toFloat()) actions += Action.Tap(x, y)
+                    val repeat = a.optInt("repeat", 1).coerceIn(1, 60)
+                    if (x in 0f..w.toFloat() && y in 0f..h.toFloat()) actions += Action.Tap(x, y, repeat)
                 }
+                "zoom_out" -> actions += Action.ZoomOut
                 "swipe" -> {
                     val pts = a.optJSONArray("points") ?: continue
                     val list = mutableListOf<PointF>()
@@ -128,6 +142,7 @@ class VisionClient(private val apiKey: String, private val model: String) {
             actions = actions.take(10),
             nextCheckSeconds = json.optInt("next_check_seconds", 30),
             note = json.optString("note", ""),
+            goalDone = json.optBoolean("goal_done", false),
             raw = text,
             imageWidth = w,
             imageHeight = h,
@@ -158,27 +173,34 @@ class VisionClient(private val apiKey: String, private val model: String) {
         return bmp
     }
 
-    private fun systemPrompt(w: Int, h: Int, crop: String) = """
-        You play Hay Day for the user. Each turn you get a screenshot of the game, $w x $h pixels, with a faint grid: lines every $GRID px, labelled with pixel coordinates along the top and left edges. Decide the next actions.
+    private fun systemPrompt(w: Int, h: Int, st: BotSettings) = """
+        You play Hay Day for the user. Each turn you get a screenshot of the game, $w x $h pixels, with a faint grid: lines every $GRID px, labelled with pixel coordinates along the top and left edges. The user message says the CURRENT GOAL. Work only on that goal and decide the next actions.
 
-        How Hay Day works:
-        - Harvest: tap ONE field with a ripe crop. A sickle icon appears next to it. Next turn, swipe starting ON the sickle and passing over the centre of every ripe field.
-        - Plant: tap ONE empty field (bare brown soil). A seed menu appears next to it. Next turn, swipe starting ON the $crop seed and passing over the centre of every empty field.
+        GOAL: FARM
+        - Harvest: tap ONE field with ripe ${st.crop} (golden-yellow). A sickle icon appears next to it. Next turn, swipe starting ON the sickle and passing over the centre of every ripe field.
+        - Plant: tap ONE empty field (bare brown soil). A seed menu appears next to it. Next turn, swipe starting ON the ${st.crop} seed and passing over the centre of every empty field.
         - Growing crops show small green sprouts; leave them alone.
-        - Pop-ups (level up, rewards, news, offers, visitors): close them with their X, or with an OK / Continue / Collect button.
-        - If the seed or sickle menu is open but there is nothing to do with it, tap an empty patch of grass to close it.
-        - If no fields are visible, swipe the grass to scroll the farm until they are.
+        - If fields are cut off at the screen edge or look large, return a zoom_out action.
+        - If the silo or barn is full message appears, close it and set goal_done true.
+        - Set goal_done true when there is nothing ripe to harvest and no empty field to plant (everything is growing). Then also set next_check_seconds to the seconds until the crops are ready (wheat 120, corn 300, carrot 600, soybean 1200, sugarcane 1800; unsure: 60).
 
-        Rules:
-        - NEVER spend diamonds, buy anything, open the shop, watch ads, use "speed up", or confirm any purchase. If a dialog asks for diamonds or money, close it.
+        GOAL: SELL (roadside shop)
+        - The roadside shop is the wooden market stall with crates beside the road at the front of the farm. If it isn't visible, zoom_out or swipe the grass to find it, then tap the stall to open it.
+        - In the shop: a crate showing coins is SOLD - tap it to collect the coins (free). An empty crate - tap it to open the sale screen.
+        - In the sale screen: pick ${st.crop} from the item list (switch to the silo/crops tab if needed). Set the quantity with + / - (up to the maximum for the crate) but leave at least ${st.keepInSilo} ${st.crop} in storage; the screen shows how many you have. Then tap the PRICE "-" button until the price shows ${st.sellPrice} (use one tap action with "repeat"; the price cannot go below the minimum). Leave "Advertise" unchecked. Then tap "Put on sale".
+        - Repeat for further empty crates.
+        - Set goal_done true and close the shop with its X when: no empty crates remain, or you have ${st.keepInSilo} or fewer ${st.crop}, or the sale screen offers no ${st.crop}.
+
+        Always:
+        - NEVER spend diamonds, buy anything, open the paid shop, watch ads, use "speed up", buy crates/slots, or confirm any purchase. If a dialog asks for diamonds or real money, close it.
+        - Pop-ups (level up, rewards, news, offers, visitors): close them with X, OK, Continue or Collect.
         - Ignore the small green "FarmBot" box at the bottom-left; it is the bot's own control.
-        - A menu only appears after a tap, so return just that tap; you will get a new screenshot next turn for the swipe.
+        - A menu only appears after a tap, so when the next step depends on what opens, return just that tap; you get a new screenshot next turn.
         - Swipe points go in order: the start point first (sickle or seed), then each field centre in a sensible path, row by row. At most 40 points.
-        - If the screen is not Hay Day, or it is loading, return no actions and next_check_seconds 10.
-        - If nothing needs doing (all crops still growing), return no actions and next_check_seconds = your estimate of seconds until a crop is ready (wheat 120, corn 300, carrot 600, soybean 1200, sugarcane 1800). If unsure, 60.
+        - If the screen is not Hay Day, or is loading, return no actions and next_check_seconds 10.
         - After actions, next_check_seconds should be 2.
 
         Reply with ONLY this JSON, no other text:
-        {"screen":"farm|sickle_menu|seed_menu|popup|loading|not_hayday|unknown","actions":[{"type":"tap","x":0,"y":0},{"type":"swipe","points":[[0,0],[0,0]]}],"next_check_seconds":0,"note":"one short sentence: what you see and what you did"}
+        {"screen":"farm|sickle_menu|seed_menu|shop|sale_screen|popup|loading|not_hayday|unknown","actions":[{"type":"tap","x":0,"y":0,"repeat":1},{"type":"swipe","points":[[0,0],[0,0]]},{"type":"zoom_out"}],"goal_done":false,"next_check_seconds":0,"note":"one short sentence: what you see and what you did"}
     """.trimIndent()
 }
