@@ -183,21 +183,28 @@ object LocalFarm {
     val isWheatIcon: (Int, Int, Int) -> Boolean = { r, g, b -> r > 215 && g > 170 && b < 80 }
 
     /**
-     * Orders points into one continuous drag starting next to [start]:
-     * merges points closer than ~3% of the width, then walks nearest-neighbour.
+     * Orders points into a zigzag sweep over the field rows, bottom row first:
+     * Hay Day's field rows run diagonally up-right (y drops ~0.5 px per x px),
+     * so points are grouped into rows by (y + 0.5x), swept bottom to top,
+     * alternating left->right and right->left. The drag starts at [start].
      */
-    fun dragPath(start: PointF, points: List<PointF>, width: Int, maxPoints: Int = 40): List<PointF> {
-        val minGap = width * 0.02f
-        val merged = mutableListOf<PointF>()
-        for (p in points) if (merged.none { hypot(it.x - p.x, it.y - p.y) < minGap }) merged += p
+    fun dragPath(start: PointF, points: List<PointF>, width: Int, maxPoints: Int = 60): List<PointF> {
+        if (points.isEmpty()) return listOf(start)
+        val band = width * 0.028f      // about one field row
+        val minGap = width * 0.018f    // drop points closer than this along a row
+        val rows = points.groupBy { ((it.y + 0.5f * it.x) / band).toInt() }
+            .toSortedMap(compareByDescending { it })   // bottom row first
         val path = mutableListOf(start)
-        val left = merged.toMutableList()
-        var cur = start
-        while (left.isNotEmpty() && path.size < maxPoints) {
-            val next = left.minBy { hypot(it.x - cur.x, it.y - cur.y) }
-            left.remove(next)
-            path += next
-            cur = next
+        var leftToRight = true
+        for ((_, row) in rows) {
+            val sorted = if (leftToRight) row.sortedBy { it.x } else row.sortedByDescending { it.x }
+            for (p in sorted) {
+                val last = path.last()
+                if (path.size > 1 && hypot(p.x - last.x, p.y - last.y) < minGap) continue
+                path += p
+                if (path.size >= maxPoints) return path
+            }
+            leftToRight = !leftToRight
         }
         return path
     }
