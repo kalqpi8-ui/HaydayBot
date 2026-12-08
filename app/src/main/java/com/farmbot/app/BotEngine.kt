@@ -32,6 +32,8 @@ class BotEngine(private val service: BotService) {
     private var diamondSig: BooleanArray? = null
     private var diamondSuspect = 0
     private val fieldMap = HashSet<Pair<Int, Int>>()
+    /** Time of the last tap/swipe/pan; the diamond check only runs once animations have settled. */
+    private var lastActionAt = 0L
     private var menuFails = 0
     private var harvestsSinceSell = 0
     private var surveyText: String? = null
@@ -214,7 +216,8 @@ class BotEngine(private val service: BotService) {
         // Diamond watchdog: on the plain farm view the diamond counter must never change.
         // Falling snow can flicker behind the digits, so a difference must persist for 3 checks;
         // while it's unconfirmed the bot does nothing at all.
-        if (quick.hasFields) {
+        val quiet = System.currentTimeMillis() - lastActionAt > 6000
+        if (quick.hasFields && quiet) {
             val sig = LocalFarm.diamondSignature(frame)
             val base = diamondSig
             val diff = if (base != null) LocalFarm.signatureDiff(base, sig) else 0
@@ -254,6 +257,7 @@ class BotEngine(private val service: BotService) {
             status("Centring the fields")
             DebugShots.log(service, "centre fields: centre=$centre pan $from -> $to")
             acc.pan(from, to)
+            lastActionAt = System.currentTimeMillis()
             diamondSig = null // the background behind the counter moved
             sleep(1200)
             return true
@@ -277,6 +281,7 @@ class BotEngine(private val service: BotService) {
         if (scan.ripe.isNotEmpty()) {
             status("Harvesting (${scan.ripe.size} ripe spots)")
             val target = LocalFarm.densestTarget(scan.ripe, w)
+            lastActionAt = System.currentTimeMillis()
             val tapOk = acc.tap(target.x, target.y)
             sleep(700)
             val menu = service.capture() ?: return true
@@ -292,6 +297,7 @@ class BotEngine(private val service: BotService) {
             if (sickle == null) return menuFailed()
             menuFails = 0
             val swipeOk = acc.swipe(path)
+            lastActionAt = System.currentTimeMillis()
             sleep(1500)
             val after = service.capture()?.let { LocalFarm.scan(it) }
             val worked = after != null && after.ripe.size <= scan.ripe.size / 2
@@ -305,6 +311,7 @@ class BotEngine(private val service: BotService) {
         if (scan.empty.isNotEmpty()) {
             status("Planting (${scan.empty.size} empty spots)")
             val target = LocalFarm.densestTarget(scan.empty, w)
+            lastActionAt = System.currentTimeMillis()
             val tapOk = acc.tap(target.x, target.y)
             sleep(700)
             val menu = service.capture() ?: return true
@@ -318,6 +325,7 @@ class BotEngine(private val service: BotService) {
             if (seed == null) return menuFailed()
             menuFails = 0
             val swipeOk = acc.swipe(path)
+            lastActionAt = System.currentTimeMillis()
             sleep(1200)
             val after = service.capture()?.let { LocalFarm.scan(it) }
             val worked = after != null && after.empty.size <= scan.empty.size * 2 / 3
@@ -517,6 +525,7 @@ class BotEngine(private val service: BotService) {
 
     /** Pinch out a few times so the whole farm is visible. Extra pinches at max zoom do nothing. */
     private fun zoomOut(acc: FarmAccessibilityService) {
+        lastActionAt = System.currentTimeMillis()
         diamondSig = null
         fieldMap.clear() // positions are relative to the zoom level
         repeat(3) {

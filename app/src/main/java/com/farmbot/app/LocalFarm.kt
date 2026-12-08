@@ -223,9 +223,20 @@ object LocalFarm {
         val x0 = (bmp.width * 0.835f).toInt(); val x1 = (bmp.width * 0.885f).toInt()
         val y0 = (bmp.height * 0.09f).toInt(); val y1 = (bmp.height * 0.16f).toInt()
         val out = BooleanArray(24 * 12)
+        val d = maxOf(1, bmp.width / 320)
+        fun luma(x: Int, y: Int): Int {
+            val c = bmp.getPixel(x.coerceIn(0, bmp.width - 1), y.coerceIn(0, bmp.height - 1))
+            return (((c shr 16) and 0xFF) * 3 + ((c shr 8) and 0xFF) * 6 + (c and 0xFF)) / 10
+        }
         for (j in 0 until 12) for (i in 0 until 24) {
-            val c = bmp.getPixel(x0 + (x1 - x0) * i / 24, y0 + (y1 - y0) * j / 12)
-            out[j * 24 + i] = minOf((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF) > 225
+            val x = x0 + (x1 - x0) * i / 24
+            val y = y0 + (y1 - y0) * j / 12
+            val c = bmp.getPixel(x, y)
+            val white = minOf((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF) > 225
+            // Digits are white with a black outline; snow and flying icons are not.
+            var outline = false
+            if (white) for (dy in -3..3) for (dx in -3..3) if (luma(x + dx * d, y + dy * d) < 40) outline = true
+            out[j * 24 + i] = white && outline
         }
         return out
     }
