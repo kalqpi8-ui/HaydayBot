@@ -39,6 +39,8 @@ class BotEngine(private val service: BotService) {
     private var zoomOffChecks = 0
     /** Set when Hay Day says the silo is full: harvesting is pointless until wheat is sold. */
     private var siloFull = false
+    /** Time of the last harvest swipe ("Silo Full" pops up shortly after one). */
+    private var lastHarvestAt = 0L
     /** When the shop had no free crate, don't retry selling before this time. */
     private var sellRetryAt = 0L
     private var menuFails = 0
@@ -215,7 +217,15 @@ class BotEngine(private val service: BotService) {
         if (quick.ripe.size > 150) {
             DebugShots.log(service, "not the farm view (ripe=${quick.ripe.size}); not tapping fields")
             val close = LocalFarm.findCloseButton(frame)
-            if (close != null) { acc.tap(close.x, close.y); sleep(1200); return true }
+            if (close != null) {
+                acc.tap(close.x, close.y); sleep(1000)
+                if (System.currentTimeMillis() - lastHarvestAt < 8000 && sellEnabled) {
+                    siloFull = true
+                    DebugShots.log(service, "window right after harvest = silo full -> selling first")
+                    zoomOut(acc); switchGoal(Goal.SELL)
+                }
+                return true
+            }
             return false
         }
         if (!quick.hasFields) {
@@ -224,7 +234,14 @@ class BotEngine(private val service: BotService) {
                 status("Closing a window")
                 DebugShots.log(service, "close button at $close (ripe=${quick.ripe.size})")
                 acc.tap(close.x, close.y)
-                sleep(1200)
+                sleep(1000)
+                // A window within a few seconds of harvesting is "Silo Full": go sell first.
+                if (System.currentTimeMillis() - lastHarvestAt < 8000 && sellEnabled) {
+                    siloFull = true
+                    DebugShots.log(service, "window right after harvest = silo full -> selling first")
+                    status("Silo full - selling wheat first")
+                    zoomOut(acc); switchGoal(Goal.SELL)
+                }
                 return true
             }
         }
@@ -352,6 +369,7 @@ class BotEngine(private val service: BotService) {
             val swipeOk = acc.swipe(path)
             lastActionAt = System.currentTimeMillis()
             sleep(900)
+            lastHarvestAt = System.currentTimeMillis()
             val afterFrame = service.capture()
             // A window right after harvesting is Hay Day's "Silo Full": close it (never "Upgrade now")
             // and go sell wheat to make room.
