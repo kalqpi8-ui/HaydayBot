@@ -290,6 +290,12 @@ object LocalFarm {
         r in 170..235 && g in 165..235 && b in 150..230 && maxOf(r, g, b) - minOf(r, g, b) < 45
     }
 
+    /**
+     * Wheat icon gold, measured: wheat (238,201,33)/(234,210,73) - red clearly above green.
+     * Corn (226,214,26) has red ~ green; the orange ring of "+" buttons has red far above green.
+     */
+    val isWheatGold: (Int, Int, Int) -> Boolean = { r, g, b -> r > 215 && (r - g) in 18..60 && b < 90 }
+
     /** Golden wheat icon in the seed menu. */
     val isWheatIcon: (Int, Int, Int) -> Boolean = { r, g, b -> r > 215 && g > 170 && b < 80 }
 

@@ -313,7 +313,12 @@ class BotEngine(private val service: BotService) {
                 if (seedAt != null && emptySpots.isNotEmpty()) {
                     acc.swipe(LocalFarm.dragPath(seedAt, emptySpots, w))
                     lastActionAt = System.currentTimeMillis()
-                    sleep(1500)
+                    sleep(900)
+                    val after = service.capture()?.let { LocalFarm.scan(it) }
+                    if (after == null || after.empty.size > scan.empty.size * 2 / 3) {
+                        seedCache.remove(areaKey(target, w, h)) // wrong spot: ask the AI again next time
+                        DebugShots.log(service, "seed drag didn't plant (empty ${scan.empty.size} -> ${after?.empty?.size}), forgetting cached seed spot")
+                    }
                     return true
                 }
                 return menuFailed()
@@ -480,11 +485,14 @@ class BotEngine(private val service: BotService) {
             val p = PointF(tap.x + off.x * w, tap.y + off.y * h)
             if (LocalFarm.findNear(menu, p, 0.025f, LocalFarm.isWheatIcon) != null) return p
         }
-        val found = runCatching {
+        val aiPoint = runCatching {
             saleVision.locate(menu, "the WHEAT seed icon (golden wheat stalks with a small number badge next to it) in the open seed menu - NOT a round yellow '+' button, NOT corn, NOT carrot, NOT soybean, NOT sugarcane")
         }.getOrNull() ?: return null
+        // The AI's point can be ~30 px off; snap it to the centre of the wheat-gold pixels nearby.
+        val found = LocalFarm.findNear(menu, aiPoint, 0.035f, LocalFarm.isWheatGold) ?: aiPoint
         seedCache[key] = PointF((found.x - tap.x) / w, (found.y - tap.y) / h)
-        DebugShots.log(service, "AI located wheat seed at $found (tap $tap), cached for this area")
+        DebugShots.log(service, "AI located wheat seed at $aiPoint, snapped to $found (tap $tap), cached for this area")
+        DebugShots.shot(service, "seed_located", menu, null, mapOf("AI seed" to aiPoint, "seed" to found, "tap" to tap))
         return found
     }
 
