@@ -220,12 +220,12 @@ class FarmAccessibilityService : AccessibilityService() {
         }
         val pause = TextView(this).apply {
             setTextColor(Color.YELLOW)
-            textSize = 10f
-            setPadding((6 * dp).toInt(), 0, 0, 0)
+            textSize = 12f
+            setPadding((4 * dp).toInt(), (2 * dp).toInt(), (8 * dp).toInt(), (2 * dp).toInt())
             setOnClickListener { BotService.paused = !BotService.paused }
         }
+        box.addView(pause)   // fixed position at the left: easy to hit
         box.addView(text)
-        box.addView(pause)
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,

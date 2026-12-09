@@ -689,7 +689,9 @@ class BotEngine(private val service: BotService) {
         diamondSig = null
         fieldMap.clear() // positions are relative to the zoom level
 
-        var flip = prefs.getBoolean("zoom_flip", false)
+        // Fingers moving together = zoom OUT, always (the old "flip" learning misfired and zoomed in).
+        val flip = false
+        prefs.edit().remove("zoom_flip").apply()
         var noEffect = 0
         for (step in 0 until 10) {
             val f1 = service.capture() ?: return
@@ -730,11 +732,6 @@ class BotEngine(private val service: BotService) {
                     continue
                 }
                 noEffect = 0
-                if (kotlin.math.abs(fillAfter - 0.65f) > kotlin.math.abs(fill - 0.65f) + 0.03f) {
-                    flip = !flip
-                    prefs.edit().putBoolean("zoom_flip", flip).apply()
-                    DebugShots.log(service, "zoom went the wrong way ($fill -> $fillAfter), flipping pinch direction")
-                }
                 continue
             }
             // Right size: centre the fields + shop on screen.
