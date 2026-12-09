@@ -91,6 +91,7 @@ class BotEngine(private val service: BotService) {
 
                 val frame = service.capture()
                 if (frame == null) { status("No screenshot yet"); sleep(1000); continue }
+                TrainCollector.offer(service, frame, "periodic")
 
                 // Fast path: harvest/plant by colour detection, no API call.
                 if (goal == Goal.FARM && localStep(acc, frame, sellEnabled)) continue
@@ -300,6 +301,7 @@ class BotEngine(private val service: BotService) {
             val tapOk = acc.tap(target.x, target.y)
             sleep(700)
             val menu = service.capture() ?: return true
+            TrainCollector.offer(service, menu, "after_tap_ripe", force = true)
             val expected = LocalFarm.expectedSickle(target, w, h)
             // If the SEED menu opened, that field wasn't ripe: never drag anything from this menu.
             val seedMenu = LocalFarm.isSeedMenuOpen(menu, target)
@@ -351,6 +353,7 @@ class BotEngine(private val service: BotService) {
             val tapOk = acc.tap(target.x, target.y)
             sleep(700)
             val menu = service.capture() ?: return true
+            TrainCollector.offer(service, menu, "after_tap_empty", force = true)
             val expected = LocalFarm.expectedSeed(target, w, h)
             // Only drag a seed if the seed menu really opened (not a timer pop-up or the sickle).
             val seed = if (!LocalFarm.isSeedMenuOpen(menu, target)) null else wheatSeedIn(menu, target)
@@ -404,6 +407,7 @@ class BotEngine(private val service: BotService) {
             tapAt(LocalShop.SALE_CLOSE, frame); sleep(1000); return true
         }
         if (!LocalShop.isShopOpen(frame)) return false
+        TrainCollector.offer(service, frame, "shop", force = true)
 
         // About 10 extra wheat per harvest of this farm, so list one crate per harvest (at least 1).
         val toList = harvestsSinceSell.coerceIn(1, 10)
@@ -423,6 +427,7 @@ class BotEngine(private val service: BotService) {
                 f = service.capture() ?: break
             }
             if (LocalShop.isNewSaleOpen(f)) {
+                TrainCollector.offer(service, f, "sale_screen", force = true)
                 if (!LocalShop.firstItemIsWheat(f)) {
                     DebugShots.log(service, "no wheat in the silo list, stop selling")
                     DebugShots.shot(service, "sell_nowheat", f, null)

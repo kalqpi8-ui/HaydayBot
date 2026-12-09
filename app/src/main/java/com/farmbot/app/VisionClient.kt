@@ -149,6 +149,48 @@ class VisionClient(private val apiKey: String, private val model: String) {
         return PointF(x * frame.width / w, y * frame.height / h)
     }
 
+    /**
+     * Bounding boxes of every game object in a 960x540 screenshot, for training the on-device detector.
+     * Returns a JSONArray of {"label","x1","y1","x2","y2"} in the image's pixels, or null on failure.
+     */
+    fun labelObjects(img: Bitmap): JSONArray? {
+        val w = img.width; val h = img.height
+        val gridded = drawGrid(img)
+        val jpeg = ByteArrayOutputStream().also { gridded.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        val b64 = Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP)
+        val prompt = """
+            Hay Day screenshot, $w x $h pixels, faint grid every $GRID px labelled with coordinates.
+            Draw a tight bounding box around EVERY visible instance of these objects (use exactly these labels):
+            field_ripe (one field plot with tall golden wheat), field_growing (plot with green sprouts),
+            field_empty (bare brown ploughed plot), sickle, seed_wheat, seed_corn, seed_carrot, seed_soybean,
+            seed_sugarcane, seed_other, plus_button (round yellow/orange button with a white +),
+            speedup_button (lightning bolt button), diamond_button (any button showing a diamond price),
+            close_x (red round X), shop_stall (roadside shop on the farm), crate_empty, crate_listed, crate_sold,
+            price_min_button, advertise_button, put_on_sale_button, popup_window, silo, barn, truck.
+            Each field plot gets its own box. Skip objects that are mostly hidden.
+            Reply with ONLY JSON: {"objects":[{"label":"field_ripe","x1":0,"y1":0,"x2":0,"y2":0}]}
+        """.trimIndent()
+        val body = JSONObject().put("model", model).put("max_tokens", 4096).put("messages", JSONArray().put(
+            JSONObject().put("role", "user").put("content", JSONArray()
+                .put(JSONObject().put("type", "image").put("source", JSONObject()
+                    .put("type", "base64").put("media_type", "image/jpeg").put("data", b64)))
+                .put(JSONObject().put("type", "text").put("text", prompt)))))
+        val conn = (URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; connectTimeout = 15_000; readTimeout = 120_000; doOutput = true
+            setRequestProperty("x-api-key", apiKey)
+            setRequestProperty("anthropic-version", "2023-06-01")
+            setRequestProperty("content-type", "application/json")
+        }
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        if (conn.responseCode !in 200..299) { conn.disconnect(); return null }
+        val text = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val reply = JSONObject(text).getJSONArray("content").optJSONObject(0)?.optString("text") ?: return null
+        val a = reply.indexOf('{'); val b = reply.lastIndexOf('}')
+        if (a < 0 || b <= a) return null
+        return runCatching { JSONObject(reply.substring(a, b + 1)).getJSONArray("objects") }.getOrNull()
+    }
+
     /** Reads a single number from a small screenshot crop (e.g. the silo wheat count). */
     fun readNumber(crop: Bitmap): Int? {
         val big = Bitmap.createScaledBitmap(crop, crop.width * 3, crop.height * 3, true)
