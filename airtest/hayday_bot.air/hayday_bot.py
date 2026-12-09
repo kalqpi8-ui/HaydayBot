@@ -19,7 +19,7 @@ import cv2
 from airtest.core.api import auto_setup, connect_device, G, sleep
 
 # ----------------------------------------------------------------- settings
-DEVICE        = "Android:///127.0.0.1:5555"   # LDPlayer 9 (try emulator-5554 if this fails)
+DEVICE        = "Android:///127.0.0.1:5555?touch_method=MAXTOUCH"   # LDPlayer 9
 KEEP_IN_SILO  = 10       # never sell below this many wheat
 SELL_QTY      = 10       # wheat per crate
 START_WHEAT   = 30       # rough wheat count when the bot starts (it tracks from here)
@@ -34,7 +34,7 @@ auto_setup(__file__)
 try:
     connect_device(DEVICE)
 except Exception:
-    connect_device("Android:///emulator-5554")
+    connect_device("Android:///emulator-5554?touch_method=MAXTOUCH")
 dev = G.DEVICE
 
 
@@ -163,7 +163,25 @@ def shot():
     return Screen()
 
 
+_fg = {"t": 0, "ok": False}
+
+
+def hayday_in_front():
+    """True only when Hay Day is the app on screen (checked at most every 2 s)."""
+    if time.time() - _fg["t"] > 2:
+        try:
+            out = dev.shell("dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp'")
+            _fg["ok"] = "com.supercell.hayday" in out
+        except Exception:
+            _fg["ok"] = False
+        _fg["t"] = time.time()
+    return _fg["ok"]
+
+
 def safe_touch(x, y, scr=None, why=""):
+    if not hayday_in_front():
+        log("Hay Day is not in front - tap refused (%s)" % why)
+        return False
     scr = scr or shot()
     for x1, y1, x2, y2, n in scr.danger_boxes():
         if x1 <= x <= x2 and y1 <= y <= y2:
@@ -175,6 +193,9 @@ def safe_touch(x, y, scr=None, why=""):
 
 def drag_path(points, dur_per_pt=0.035):
     """Press-and-hold drag through every point (sickle / seed)."""
+    if not hayday_in_front():
+        log("Hay Day is not in front - drag refused")
+        return
     pts = [(int(x), int(y)) for x, y in points]
     if len(pts) < 2:
         return
@@ -237,24 +258,61 @@ def close_popups(scr=None):
 
 
 # ----------------------------------------------------------------- zoom
+def view_score(scr):
+    shop = scr.find("shop_stall", 0.68)
+    field = int(scr.ripe_mask().sum() + scr.soil_mask().sum())
+    return (100000 if shop else 0) + min(field, 50000), shop is not None, field
+
+
 def view_ok(scr):
-    return scr.find("shop_stall", 0.70) is not None and \
-        (scr.ripe_mask().sum() + scr.soil_mask().sum()) > 400 * scr.s * scr.s
+    sc, shop, field = view_score(scr)
+    return shop and field > 400 * scr.s * scr.s
+
+
+def pan(dx, dy):
+    """Drag the map. dx/dy are fractions of the screen (positive = drag right/down)."""
+    if not hayday_in_front():
+        return
+    w, h = dev.get_current_resolution()
+    a = (int(w * 0.5), int(h * 0.45))
+    b = (int(w * (0.5 + dx)), int(h * (0.45 + dy)))
+    dev.swipe(a, b, duration=0.35)
+    sleep(0.6)
 
 
 def zoom_out():
-    for i in range(5):
-        scr = shot()
-        if view_ok(scr):
-            return scr
+    scr = shot()
+    if view_ok(scr):
+        return scr
+    for i in range(3):
+        if not hayday_in_front():
+            return shot()
         log("zooming out (%d)" % (i + 1))
         try:
             dev.pinch(in_or_out="in", center=None, percent=0.6)
-        except Exception:
-            from airtest.core.api import pinch
-            pinch(in_or_out="in", percent=0.6)
+        except Exception as e:
+            log("pinch not available (%s) - zoom out by hand once" % e)
+            break
         sleep(0.8)
-    log("WARNING: could not see shop + fields together - check zoom by hand")
+        scr = shot()
+        if view_ok(scr):
+            return scr
+    # search for the farm by dragging the map around, keep moves that help
+    best = view_score(scr)[0]
+    moves = [(0, -0.30), (0.25, 0), (0.25, -0.25), (0, -0.30), (-0.25, 0),
+             (0, 0.30), (0.25, 0), (-0.25, -0.25), (0, 0.30)]
+    for dx, dy in moves:
+        pan(dx, dy)
+        scr = shot()
+        if view_ok(scr):
+            log("farm found after panning")
+            return scr
+        sc = view_score(scr)[0]
+        if sc < best:
+            pan(-dx, -dy)            # that made it worse - go back
+        else:
+            best = sc
+    log("WARNING: could not see shop + fields together")
     return shot()
 
 
@@ -331,7 +389,16 @@ def plant(scr):
         return 0
     sleep(0.45)
     s2 = shot()
-    seed = s2.find("seed_wheat", 0.72)
+    # wheat seed: best match near the field we tapped (menu opens around it)
+    seed = None
+    near = 260 * s2.s
+    for h in s2.find_all("seed_wheat", 0.60):
+        if abs(h[0] - c[0]) < near and abs(h[1] - c[1]) < near:
+            corn = s2.find("seed_corn", 0.60, region=h[3])
+            if corn and corn[2] >= h[2]:
+                continue
+            seed = h
+            break
     if not seed:
         log("seed menu: wheat not found")
         close_popups(s2)
@@ -435,6 +502,11 @@ def main():
     last_zoom = 0
     while True:
         try:
+            if not hayday_in_front():
+                _fg["t"] = 0
+                log("waiting - Hay Day is not the app on screen")
+                sleep(3)
+                continue
             close_popups()
             if time.time() - last_zoom > 60:
                 scr = zoom_out()
