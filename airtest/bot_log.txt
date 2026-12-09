@@ -139,3 +139,7 @@
 16:06:56 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
 16:06:57 [HayDay v3.0] no sickle appeared
 16:55:11 [HayDay v3.1] field grid learned: 1 blocks, 10 sweep lines, 147 points
+17:37:49 [HayDay v3.7] field grid learned: 1 blocks, 12 sweep lines, 186 points
+17:37:50 [HayDay v3.7] field grid learned: 1 blocks, 12 sweep lines, 204 points
+17:37:51 [HayDay v3.7] field grid learned: 1 blocks, 9 sweep lines, 88 points
+17:37:51 [HayDay v3.7] field grid learned: 1 blocks, 12 sweep lines, 192 points

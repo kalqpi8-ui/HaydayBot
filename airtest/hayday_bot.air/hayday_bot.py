@@ -11,7 +11,7 @@ Loop:  zoom out -> harvest all ripe wheat -> replant every empty field
           or the silo is full.  Never taps diamond / speed-up / "+" buttons.
 """
 __author__ = "FarmBot"
-VERSION = "3.6"
+VERSION = "3.8"
 
 import os, sys, time, json, random, faulthandler
 if sys.stdout is None or sys.stderr is None:       # started with pythonw (no window): write output to a file
@@ -265,7 +265,8 @@ class Screen:
     def danger_boxes(self):
         """Boxes we must never tap: diamond buttons, speed-ups, '+' (buy) buttons."""
         boxes = []
-        for n, thr in (("diamond_btn", 0.78), ("speedup", 0.80), ("plus", 0.82), ("clear_sale", 0.78)):
+        for n, thr in (("diamond_btn", 0.78), ("speedup", 0.80), ("plus", 0.82), ("clear_sale", 0.78),
+                       ("ad_pill", 0.74), ("ad_pill2", 0.74)):
             for h in self.find_all(n, thr):
                 x1, y1, x2, y2 = h[3]
                 pad = int(8 * self.s)
@@ -312,7 +313,7 @@ def safe_touch(x, y, scr=None, why=""):
     return True
 
 
-DRAG_SPEED = 1100      # pixels per second while dragging the sickle / seed (finger stays down)
+DRAG_SPEED = 850       # pixels per second while dragging the sickle / seed (finger stays down)
 
 
 def drag_path(points, dur_per_pt=None):
@@ -430,6 +431,10 @@ def sale_wheat_count(s):
     if t:                                                                # any layout: next to the wheat icon
         cx, cy = t[0], t[1]
         regions.append(tuple(int(v) for v in (cx - 40 * s.s, cy - 15 * s.s, cx + 62 * s.s, cy + 48 * s.s)))
+    ti = s.find("sale_title", 0.70)
+    if ti:                                                               # relative to the "Silo Storage" title
+        cx, cy = ti[0] - 72 * s.s, ti[1] + 82 * s.s
+        regions.append(tuple(int(v) for v in (cx - 40 * s.s, cy - 15 * s.s, cx + 62 * s.s, cy + 48 * s.s)))
     if abs(s.w / float(s.h) - 16 / 9.0) < 0.05:
         regions.append(tuple(int(v * s.s) for v in (215, 135, 310, 190)))  # 16:9 layout
     for x1, y1, x2, y2 in regions:
@@ -531,6 +536,26 @@ def failed():
     health["fails"] += 1
 
 
+def farm_loaded(scr):
+    """The farm screen is up when the blue level star (top left) and the gold coin counter (top right) show."""
+    h, w = scr.h, scr.w
+    a = scr.img[:int(h * 0.16), :int(w * 0.12)].reshape(-1, 3).astype(np.int16)
+    blue = ((a[:, 0] > 190) & (a[:, 2] < 120) & (a[:, 1] > 90) & (a[:, 1] < 210)).mean()
+    c = scr.img[:int(h * 0.12), int(w * 0.70):int(w * 0.92)].reshape(-1, 3).astype(np.int16)
+    coin = ((c[:, 2] > 215) & (c[:, 1] > 180) & (c[:, 0] < 90)).mean()
+    return blue > 0.04 and coin > 0.01
+
+
+def notify(msg):
+    """Show a message on the emulator (notification banner) and in the log."""
+    log(msg)
+    try:
+        m = msg.replace('"', "'")
+        dev.shell('cmd notification post -S bigtext -t "HayDay Bot" hdbot "%s"' % m)
+    except Exception:
+        pass
+
+
 def launch_hayday():
     """Open Hay Day the way the app icon does."""
     try:
@@ -558,22 +583,29 @@ def restart_hayday(reason):
     t0 = time.time()
     last_launch = time.time()
     front_since = None
-    while time.time() - t0 < 120:             # loading screen
+    loaded = False
+    while time.time() - t0 < 150:             # loading screen: touch nothing, just watch
         sleep(2)
         _fg["t"] = 0
         if not hayday_in_front():
-            if time.time() - last_launch > 15:  # launcher still in front - open it again
+            if time.time() - last_launch > 20:  # launcher still in front - open it again
                 launch_hayday()
                 last_launch = time.time()
             continue
-        front_since = front_since or time.time()
         scr = shot()
-        if scr.find("close_x", 0.78) or scr.find("shop_stall", 0.68) or puppet_pos(scr):
+        if farm_loaded(scr):
+            loaded = True
             break
-        if time.time() - front_since > 15:     # farm loaded, just zoomed in somewhere
+        if scr.find("close_x", 0.78):          # a news / reward window on top of the loaded farm
+            loaded = True
             break
-    sleep(2)
-    close_popups()                             # daily reward / news windows
+    if not loaded:
+        log("farm did not finish loading in time - continuing carefully")
+    notify("Farm loaded - bot starts in 5 seconds")
+    for i in range(5, 0, -1):
+        log("starting in %d..." % i)
+        sleep(1)
+    close_popups()                             # daily reward / news / achievement windows
     close_popups()
     LAYOUT.clear()
     LAYOUT.update({"anchor": None, "t": 0})
@@ -632,10 +664,34 @@ def pan(dx, dy):
     sleep(0.6)
 
 
+def fit_view(scr=None, tries=3):
+    """Move the map so the roadside shop and every field sit in the middle of the screen."""
+    for _ in range(tries):
+        scr = scr or shot()
+        shop = scr.find("shop_stall", 0.68)
+        path = sweep(scr)                       # the wheat fields next to the puppet
+        if shop is None or not path:
+            return scr
+        xs = [p[0] for p in path]
+        ys = [p[1] for p in path]
+        x1 = min(shop[3][0], min(xs)); x2 = max(shop[3][2], max(xs))
+        y1 = min(shop[3][1], min(ys)); y2 = max(shop[3][3], max(ys))
+        cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+        dx = (scr.w * 0.50 - cx) / scr.w
+        dy = (scr.h * 0.52 - cy) / scr.h
+        if abs(dx) < 0.06 and abs(dy) < 0.06:
+            return scr
+        dx, dy = max(-0.3, min(0.3, dx)), max(-0.3, min(0.3, dy))
+        log("centering shop + fields (move %+d%%, %+d%%)" % (dx * 100, dy * 100))
+        pan(dx, dy)
+        scr = None
+    return shot()
+
+
 def zoom_out(force=False):
     scr = shot()
     if view_ok(scr) and not force:
-        return scr
+        return fit_view(scr)
     for i in range(3):
         if not hayday_in_front():
             return shot()
@@ -648,9 +704,21 @@ def zoom_out(force=False):
         sleep(0.8)
         scr = shot()
         if view_ok(scr) and not force:
-            return scr
+            return fit_view(scr)
     if view_ok(scr):
-        return scr
+        return fit_view(scr)
+    # shop visible but fields cut off: move the shop to the left-middle, fields come into view
+    for _ in range(2):
+        shop = scr.find("shop_stall", 0.68)
+        if not shop or view_ok(scr):
+            break
+        dx = (scr.w * 0.22 - shop[0]) / scr.w
+        dy = (scr.h * 0.40 - shop[1]) / scr.h
+        log("shop seen - moving it to the left so the fields show (%+d%%, %+d%%)" % (dx * 100, dy * 100))
+        pan(max(-0.35, min(0.35, dx)), max(-0.35, min(0.35, dy)))
+        scr = shot()
+    if view_ok(scr):
+        return fit_view(scr)
     # search for the farm by dragging the map around, keep moves that help
     best = view_score(scr)[0]
     moves = [(0, -0.30), (0.25, 0), (0.25, -0.25), (0, -0.30), (-0.25, 0),
@@ -660,7 +728,7 @@ def zoom_out(force=False):
         scr = shot()
         if view_ok(scr):
             log("farm found after panning")
-            return scr
+            return fit_view(scr)
         sc = view_score(scr)[0]
         if sc < best:
             pan(-dx, -dy)            # that made it worse - go back
@@ -849,14 +917,14 @@ def learn_layout(scr, fm=None, pup=None):
         e2 = np.array([-e1[1], e1[0]])     # across the rows
         a = (pts - mean) @ e1
         b = (pts - mean) @ e2
-        sp = 11 * scr.s                    # line spacing: about 2 sweeps per plot row
+        sp = 9 * scr.s                     # line spacing: about 3 sweeps per plot row
         step = 14 * scr.s
         lines = []
-        bb = b.min() + sp * 0.5
+        bb = b.min() + sp * 0.3
         while bb <= b.max():
             sel = np.abs(b - bb) < sp * 0.6
             if sel.sum() > 10:
-                a0, a1 = np.percentile(a[sel], 1), np.percentile(a[sel], 99)
+                a0, a1 = np.percentile(a[sel], 1) - 6 * scr.s, np.percentile(a[sel], 99) + 6 * scr.s
                 seg = []
                 aa = a0
                 while aa <= a1 + 0.1:
@@ -944,6 +1012,56 @@ def first_field_ripe(scr, path):
     return sum(1 for p in first if near(rm, p, int(7 * scr.s)) > 0.4) >= 0.3 * len(first)
 
 
+def leftover_pass(kind):
+    """Plots the big sweep missed (ripe left after cutting / empty left after sowing):
+    sweep tightly over just those, up to two times."""
+    for attempt in range(2):
+        sleep(0.6)
+        s = shot()
+        if s.find("silo_full", 0.70):
+            return
+        close_popups(s)
+        s = shot()
+        if kind == "harvest":
+            m = s.ripe_mask()
+        else:
+            m = s.soil_mask().copy()
+            m[cv2.dilate(s.ripe_mask() | growing_mask(s), np.ones((7, 7), np.uint8)) > 0] = 0
+        blobs = [b for b in s.blobs(m, 120) if fill_ratio(b) > 0.2]
+        if not blobs:
+            if attempt:
+                log("%s leftovers done" % kind)
+            return
+        pts = zigzag([b[2] for b in blobs], s, step=9)
+        if len(pts) < 3:
+            return
+        log("%s: %d plots missed - going over them again" % (kind, len(blobs)))
+        tap = pts[0]
+        if not safe_touch(tap[0], tap[1], s, "%s leftover" % kind):
+            return
+        sleep(0.4)
+        s2 = shot()
+        if kind == "harvest":
+            tool = s2.find("sickle", 0.70) or s2.find("sickle2", 0.70)
+            if not tool:
+                close_popups(s2)
+                return
+            x1, y1, x2, y2 = tool[3]
+            start = (x1 + (x2 - x1) * 0.30, y1 + (y2 - y1) * 0.30)
+        else:
+            tool = None
+            for h in s2.find_all("seed_wheat", 0.60):
+                corn = s2.find("seed_corn", 0.60, region=h[3])
+                if not (corn and corn[2] >= h[2]):
+                    tool = h
+                    break
+            if not tool:
+                close_popups(s2)
+                return
+            start = (tool[0], tool[1])
+        drag_path([start] + compress(pts))
+
+
 def harvest_all(scr):
     path = sweep(scr)
     if not path:
@@ -973,6 +1091,7 @@ def harvest_all(scr):
     drag_path([grab] + compress(path))
     log("harvest sweep over whole field grid (%d pts, %.1fs)" % (len(path), time.time() - t0))
     progress()
+    leftover_pass("harvest")
     state["wheat"] = min(150, state.get("wheat", 0) + len(path) // 3)
     save_state()
     sleep(0.5)
@@ -1027,6 +1146,7 @@ def plant_all(scr):
     drag_path([(seed[0], seed[1])] + compress(path))
     log("planting sweep over whole field grid (%d pts, %.1fs)" % (len(path), time.time() - t0))
     progress()
+    leftover_pass("plant")
     sleep(0.4)
     return 1
 
@@ -1101,6 +1221,11 @@ def sell(scr):
     return sold_any
 
 
+def advert_on_cooldown(s):
+    """The free advert is used up: a '1 diamond' pill sits next to the advert icon."""
+    return bool(s.find("ad_pill", 0.74) or s.find("ad_pill2", 0.74))
+
+
 SALE_REL = {"item": (-72, 82), "price_min": (319, 222), "put": (367, 438)}   # offsets from "Silo Storage" title (960 px units)
 
 
@@ -1149,10 +1274,6 @@ def list_one(cs, s):
     safe_touch(x, y, s, "price min")
     sleep(0.25)
     s = shot()
-    adv = s.find("advert_off", 0.80) or s.find("edit_adv_off", 0.82)
-    if adv and not s.find("advert_on", 0.80):
-        safe_touch(adv[0], adv[1], s, "advertise")
-        sleep(0.25)
     x, y = sale_pos(s, "put", "put_on_sale", SALE_PUT)
     safe_touch(x, y, s, "put on sale")
     sleep(0.7)
@@ -1194,6 +1315,13 @@ def advertise_existing():
         close_popups(s)
         return False
     ok = False
+    if advert_on_cooldown(s):
+        log("advert not available right now (cooldown) - not touching the diamond option")
+        x = s.find("close_x", 0.75)
+        if x:
+            safe_touch(x[0], x[1], s, "close edit sale")
+            sleep(0.6)
+        return False
     adv = s.find("edit_adv_off", 0.80)
     if adv:
         safe_touch(adv[0], adv[1], s, "tick advertise")
@@ -1292,13 +1420,13 @@ def main():
                 plant_all(scr)
                 continue
             # waiting for the crop: keep the shop busy meanwhile
-            if time.time() - state.get("last_shop", 0) > 90 and time.time() >= state.get("shop_full_until", 0):
+            if time.time() - state.get("last_shop", 0) > 45 and time.time() >= state.get("shop_full_until", 0):
                 state["last_shop"] = time.time()
                 sell(scr)
                 continue
             if not waiting_logged or time.time() - waiting_logged > 30:
                 log("waiting for the wheat to grow... (ripe %.0f%%, next shop visit in %ds)" % (
-                    ripe * 100, max(0, 90 - (time.time() - state.get("last_shop", 0)))))
+                    ripe * 100, max(0, 45 - (time.time() - state.get("last_shop", 0)))))
                 waiting_logged = time.time()
             sleep(2)
         except KeyboardInterrupt:
