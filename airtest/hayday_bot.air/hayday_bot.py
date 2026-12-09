@@ -11,7 +11,7 @@ Loop:  zoom out -> harvest all ripe wheat -> replant every empty field
           or the silo is full.  Never taps diamond / speed-up / "+" buttons.
 """
 __author__ = "FarmBot"
-VERSION = "4.3"
+VERSION = "4.4"
 
 import os, sys, time, json, random, faulthandler
 if sys.stdout is None or sys.stderr is None:       # started with pythonw (no window): write output to a file
@@ -1372,6 +1372,14 @@ def sale_pos(s, what, tpl_name, frac):
     return s.P(*frac)
 
 
+def close_one(s):
+    """Close just the top window (the New Sale screen) with its X - not the shop behind it."""
+    x = s.find("close_x", 0.75) or s.find("shop_close", 0.75)
+    if x:
+        safe_touch(x[0], x[1], s, "close sale window")
+        sleep(0.7)
+
+
 def list_one(cs, s):
     safe_touch(cs[0], cs[1], s, "new sale")
     sleep(0.7)
@@ -1380,13 +1388,13 @@ def list_one(cs, s):
     if not s.find("sale_title", 0.70):
         failed()
         log("new-sale screen not recognised")
-        close_popups(s)
+        close_one(s)
         return False
     n = sale_wheat_count(s)
     dbg(s, "2_newsale")
     if n is None and not state.get("silo_full"):
         log("could not read the wheat count - not selling (keeps the reserve safe)")
-        close_popups(s)
+        close_one(s)
         return False
     if n is not None:
         state["wheat"] = n
@@ -1395,7 +1403,7 @@ def list_one(cs, s):
             state["silo_full"] = False
             state["wheat"] = n
             save_state()
-            close_popups(s)
+            close_one(s)
             return False
     x, y = sale_pos(s, "item", "sale_wheat", SALE_FIRST_ITEM)
     safe_touch(x, y, s, "pick wheat")
@@ -1410,7 +1418,7 @@ def list_one(cs, s):
     sleep(0.7)
     if shot().find("sale_title", 0.70):
         log("sale screen still open - listing did not go through")
-        close_popups()
+        close_one(shot())
         failed()
         return False
     state["wheat"] = max(0, state.get("wheat", 0) - SELL_QTY)
