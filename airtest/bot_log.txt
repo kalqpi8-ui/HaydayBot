@@ -3,3 +3,139 @@
 15:34:42 [HayDay v2.1] no clearly empty field (best 0.52)
 15:34:57 [HayDay v2.1] no clearly empty field (best 0.52)
 15:34:58 [HayDay v2.1] no clearly empty field (best 0.52)
+15:53:21 [HayDay v3.0] field grid learned: 2 blocks, 31 sweep lines, 410 points
+15:53:22 [HayDay v3.0] field grid learned: 2 blocks, 25 sweep lines, 340 points
+15:53:22 [HayDay v3.0] field grid learned: 4 blocks, 26 sweep lines, 313 points
+15:53:23 [HayDay v3.0] field grid learned: 5 blocks, 33 sweep lines, 316 points
+15:53:35 [HayDay v3.0] field grid learned: 2 blocks, 31 sweep lines, 410 points
+15:53:36 [HayDay v3.0] field grid learned: 2 blocks, 25 sweep lines, 340 points
+15:53:36 [HayDay v3.0] field grid learned: 2 blocks, 15 sweep lines, 208 points
+15:53:37 [HayDay v3.0] field grid learned: 3 blocks, 22 sweep lines, 249 points
+15:53:44 [HayDay v3.0] field grid learned: 2 blocks, 31 sweep lines, 410 points
+15:53:45 [HayDay v3.0] field grid learned: 2 blocks, 25 sweep lines, 340 points
+15:53:45 [HayDay v3.0] field grid learned: 2 blocks, 15 sweep lines, 208 points
+15:53:46 [HayDay v3.0] field grid learned: 1 blocks, 6 sweep lines, 42 points
+15:53:46 [HayDay v3.0] field grid learned: 2 blocks, 31 sweep lines, 410 points
+15:54:25 [HayDay v3.0] field grid learned: 1 blocks, 7 sweep lines, 114 points
+15:54:26 [HayDay v3.0] field grid learned: 1 blocks, 3 sweep lines, 24 points
+15:54:26 [HayDay v3.0] field grid learned: 1 blocks, 9 sweep lines, 154 points
+15:54:27 [HayDay v3.0] field grid learned: 1 blocks, 7 sweep lines, 64 points
+15:54:36 [HayDay v3.0] field grid learned: 1 blocks, 7 sweep lines, 114 points
+15:54:37 [HayDay v3.0] field grid learned: 1 blocks, 3 sweep lines, 24 points
+15:54:37 [HayDay v3.0] field grid learned: 1 blocks, 9 sweep lines, 154 points
+15:54:37 [HayDay v3.0] field grid learned: 1 blocks, 7 sweep lines, 64 points
+15:54:57 [HayDay v3.0] field grid learned: 1 blocks, 7 sweep lines, 114 points
+15:54:57 [HayDay v3.0] field grid learned: 1 blocks, 8 sweep lines, 133 points
+15:54:58 [HayDay v3.0] field grid learned: 1 blocks, 8 sweep lines, 132 points
+15:55:10 [HayDay v3.0] field grid learned: 1 blocks, 7 sweep lines, 114 points
+15:55:11 [HayDay v3.0] field grid learned: 1 blocks, 8 sweep lines, 133 points
+15:55:11 [HayDay v3.0] field grid learned: 1 blocks, 8 sweep lines, 132 points
+15:55:18 [HayDay v3.0] field grid learned: 1 blocks, 3 sweep lines, 24 points
+15:55:52 [HayDay v3.0] field grid learned: 1 blocks, 10 sweep lines, 147 points
+15:55:52 [HayDay v3.0] field grid learned: 1 blocks, 9 sweep lines, 147 points
+15:55:53 [HayDay v3.0] field grid learned: 2 blocks, 13 sweep lines, 179 points
+15:55:53 [HayDay v3.0] field grid learned: 1 blocks, 3 sweep lines, 15 points
+15:56:03 [HayDay v3.0] field grid learned: 1 blocks, 10 sweep lines, 147 points
+15:56:03 [HayDay v3.0] field grid learned: 1 blocks, 9 sweep lines, 147 points
+15:56:03 [HayDay v3.0] field grid learned: 2 blocks, 13 sweep lines, 179 points
+15:56:04 [HayDay v3.0] field grid learned: 1 blocks, 3 sweep lines, 15 points
+15:56:16 [HayDay v3.0] field grid learned: 1 blocks, 10 sweep lines, 147 points
+15:56:16 [HayDay v3.0] field grid learned: 1 blocks, 9 sweep lines, 147 points
+15:56:17 [HayDay v3.0] field grid learned: 1 blocks, 10 sweep lines, 162 points
+15:56:17 [HayDay v3.0] field grid learned: 1 blocks, 7 sweep lines, 65 points
+15:56:18 [HayDay v3.0] field grid learned: 3 blocks, 22 sweep lines, 172 points (puppet not seen)
+15:56:18 [HayDay v3.0] field grid learned: 1 blocks, 7 sweep lines, 108 points (puppet not seen)
+15:56:30 [HayDay v3.0] field grid learned: 1 blocks, 10 sweep lines, 162 points
+15:56:31 [HayDay v3.0] field grid learned: 1 blocks, 7 sweep lines, 65 points
+16:02:33 [HayDay v3.0] started. wheat: 30
+16:02:33 [HayDay v3.0] zooming out (1)
+16:02:34 [HayDay v3.0] zooming out (2)
+16:02:34 [HayDay v3.0] zooming out (3)
+16:02:35 [HayDay v3.0] field grid learned: 1 blocks, 10 sweep lines, 162 points
+16:02:36 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:02:36 [HayDay v3.0] no sickle appeared
+16:02:36 [HayDay v3.0] field grid learned: 1 blocks, 10 sweep lines, 161 points
+16:02:37 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:02:38 [HayDay v3.0] shop did not open
+16:02:40 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:02:40 [HayDay v3.0] no sickle appeared
+16:02:41 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:02:42 [HayDay v3.0] shop did not open
+16:02:44 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:02:44 [HayDay v3.0] no sickle appeared
+16:02:45 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:02:46 [HayDay v3.0] shop did not open
+16:02:48 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:02:48 [HayDay v3.0] no sickle appeared
+16:02:49 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:02:49 [HayDay v3.0] shop did not open
+16:02:51 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:02:51 [HayDay v3.0] no sickle appeared
+16:02:53 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:02:53 [HayDay v3.0] shop did not open
+16:02:56 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:02:56 [HayDay v3.0] no sickle appeared
+16:02:58 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:02:59 [HayDay v3.0] shop did not open
+16:03:00 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:03:01 [HayDay v3.0] no sickle appeared
+16:03:02 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:03:03 [HayDay v3.0] shop did not open
+16:03:05 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:03:05 [HayDay v3.0] no sickle appeared
+16:03:06 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:03:07 [HayDay v3.0] shop did not open
+16:03:09 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:03:09 [HayDay v3.0] no sickle appeared
+16:03:10 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:03:11 [HayDay v3.0] shop did not open
+16:03:13 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:03:13 [HayDay v3.0] no sickle appeared
+16:03:15 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:06:18 [HayDay v3.0] started. wheat: 30
+16:06:18 [HayDay v3.0] RESTARTING Hay Day - fresh start
+16:06:19 [HayDay v3.0] zooming out (1)
+16:06:20 [HayDay v3.0] zooming out (2)
+16:06:20 [HayDay v3.0] zooming out (3)
+16:06:20 [HayDay v3.0] Hay Day is back - continuing
+16:06:22 [HayDay v3.0] field grid learned: 1 blocks, 10 sweep lines, 162 points
+16:06:22 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:06:22 [HayDay v3.0] no sickle appeared
+16:06:22 [HayDay v3.0] field grid learned: 1 blocks, 10 sweep lines, 161 points
+16:06:23 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:06:23 [HayDay v3.0] shop did not open
+16:06:26 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:06:26 [HayDay v3.0] no sickle appeared
+16:06:27 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:06:27 [HayDay v3.0] shop did not open
+16:06:30 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:06:30 [HayDay v3.0] no sickle appeared
+16:06:31 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:06:32 [HayDay v3.0] shop did not open
+16:06:33 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:06:34 [HayDay v3.0] no sickle appeared
+16:06:35 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:06:35 [HayDay v3.0] shop did not open
+16:06:37 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:06:37 [HayDay v3.0] no sickle appeared
+16:06:38 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:06:39 [HayDay v3.0] shop did not open
+16:06:40 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:06:40 [HayDay v3.0] no sickle appeared
+16:06:42 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:06:42 [HayDay v3.0] shop did not open
+16:06:44 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:06:44 [HayDay v3.0] no sickle appeared
+16:06:45 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:06:46 [HayDay v3.0] shop did not open
+16:06:48 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:06:48 [HayDay v3.0] no sickle appeared
+16:06:50 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:06:50 [HayDay v3.0] shop did not open
+16:06:52 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:06:53 [HayDay v3.0] no sickle appeared
+16:06:54 [HayDay v3.0] planting sweep over whole field grid (161 pts, 0.0s)
+16:06:54 [HayDay v3.0] shop did not open
+16:06:56 [HayDay v3.0] cycle: field next to the puppet is ready (ripe 20%)
+16:06:57 [HayDay v3.0] no sickle appeared
+16:55:11 [HayDay v3.1] field grid learned: 1 blocks, 10 sweep lines, 147 points
