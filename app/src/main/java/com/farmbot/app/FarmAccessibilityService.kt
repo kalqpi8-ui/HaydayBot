@@ -41,8 +41,8 @@ class FarmAccessibilityService : AccessibilityService() {
         override fun run() {
             val running = BotService.running
             overlay?.visibility = if (running) android.view.View.VISIBLE else android.view.View.GONE
-            statusText?.text = "FarmBot ${version}: " + BotService.status.take(60)
-            pauseButton?.text = if (BotService.paused) "▶ Resume" else "⏸ Pause"
+            statusText?.text = "FB ${version} · " + BotService.status
+            pauseButton?.text = if (BotService.paused) "▶" else "⏸"
             main.postDelayed(this, 1000)
         }
     }
@@ -197,23 +197,31 @@ class FarmAccessibilityService : AccessibilityService() {
 
     // ---------- overlay ----------
 
+    /** A thin one-line strip in the bottom-left corner: "FB v1.2·b25 · status"  ⏸ */
     private fun showOverlay() {
         val wm = getSystemService(WindowManager::class.java)
+        val dp = resources.displayMetrics.density
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.argb(200, 20, 120, 40))
-            setPadding(12, 6, 12, 6)
+            gravity = Gravity.CENTER_VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.argb(150, 10, 70, 25))
+                cornerRadius = 6 * dp
+            }
+            setPadding((5 * dp).toInt(), (1 * dp).toInt(), (5 * dp).toInt(), (1 * dp).toInt())
             visibility = android.view.View.GONE
         }
         val text = TextView(this).apply {
             setTextColor(Color.WHITE)
-            textSize = 11f
-            maxWidth = 520
+            textSize = 8f
+            setSingleLine(true)
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = (170 * dp).toInt()
         }
         val pause = TextView(this).apply {
             setTextColor(Color.YELLOW)
-            textSize = 12f
-            setPadding(18, 0, 0, 0)
+            textSize = 10f
+            setPadding((6 * dp).toInt(), 0, 0, 0)
             setOnClickListener { BotService.paused = !BotService.paused }
         }
         box.addView(text)
@@ -223,12 +231,12 @@ class FarmAccessibilityService : AccessibilityService() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.START
-            x = 8
-            y = 8
+            x = (2 * dp).toInt()
+            y = (2 * dp).toInt()
         }
         wm.addView(box, params)
         overlay = box

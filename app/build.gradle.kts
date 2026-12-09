@@ -14,7 +14,7 @@ android {
         // Version follows the GitHub Actions build number, so the app and the release match.
         val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
         versionCode = 100 + build
-        versionName = "1.1 · build $build"
+        versionName = "1.2 · build $build"
     }
 
     // Fixed key so every GitHub build installs over the previous one.

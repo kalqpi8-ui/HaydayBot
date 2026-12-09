@@ -237,7 +237,7 @@ class BotEngine(private val service: BotService) {
                 if (diamondSuspect >= 3) {
                     DebugShots.shot(service, "diamonds_changed", frame, quick)
                     BotService.paused = true
-                    status("PAUSED: diamond count changed - check the game")
+                    status("PAUSED: diamonds changed?")
                     diamondSuspect = 0
                     diamondSig = null
                     return true
