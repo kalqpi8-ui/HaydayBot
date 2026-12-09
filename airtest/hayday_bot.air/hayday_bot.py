@@ -1282,11 +1282,12 @@ def probe(scr, path):
             seed = h
             break
     menu = seed is not None and (s2.find("seed_corn", 0.70) is not None)    # the real seed menu shows corn too
-    if seed and menu and empty_here:
+    if seed and menu and ripe_here < 0.25:       # wheat AND corn icons = the real seed menu (a timer bubble has neither)
         danger = any(x1 <= seed[0] <= x2 and y1 <= seed[1] <= y2 for x1, y1, x2, y2, n in s2.danger_boxes())
         if not danger:
             return "seed", (seed[0], seed[1]), p0
     if sk or seed:
+        dbg(s2, "probe_rejected")
         log("probe: tool-like picture but field says %s - not dragging" % (
             "ripe" if ripe_here > 0.25 else "empty" if empty_here else "growing"))
     return "growing", None, p0                      # timer bubble: never touch it (speed-up costs diamonds)
