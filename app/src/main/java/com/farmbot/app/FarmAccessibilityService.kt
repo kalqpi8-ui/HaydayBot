@@ -142,10 +142,10 @@ class FarmAccessibilityService : AccessibilityService() {
         val a = Path().apply { moveTo(cx - w * from, cy - h * from); lineTo(cx - w * to, cy - h * to) }
         val b = Path().apply { moveTo(cx + w * from, cy + h * from); lineTo(cx + w * to, cy + h * to) }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(a, 0, 500))
-            .addStroke(GestureDescription.StrokeDescription(b, 0, 500))
+            .addStroke(GestureDescription.StrokeDescription(a, 0, 700))
+            .addStroke(GestureDescription.StrokeDescription(b, 0, 700))
             .build()
-        return runGesture(gesture, 500)
+        return runGesture(gesture, 700)
     }
 
     private fun runGesture(gesture: GestureDescription, durationMs: Long): Boolean {

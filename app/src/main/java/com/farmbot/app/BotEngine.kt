@@ -19,8 +19,8 @@ class BotEngine(private val service: BotService) {
         private const val HISTORY = 6
         private const val MAX_FAILS_BEFORE_BACKOFF = 3
         private const val SELL_EVERY_HARVESTS = 3
-        private const val ZOOM_TARGET = 0.30f     // field block width / screen width
-        private const val ZOOM_TOLERANCE = 0.06f
+        private const val ZOOM_TARGET = 0.28f     // field block width / screen width
+        private const val ZOOM_TOLERANCE = 0.08f
         private const val SICKLE_CANDIDATES = 5
         private const val SEED_CANDIDATES = 4
     }
@@ -36,6 +36,7 @@ class BotEngine(private val service: BotService) {
     private val fieldMap = HashSet<Pair<Int, Int>>()
     /** Time of the last tap/swipe/pan; the diamond check only runs once animations have settled. */
     private var lastActionAt = 0L
+    private var zoomOffChecks = 0
     private var menuFails = 0
     private var harvestsSinceSell = 0
     private var surveyText: String? = null
@@ -273,13 +274,17 @@ class BotEngine(private val service: BotService) {
         }
 
         // Keep the zoom locked (it can drift when the user or a gesture changes it).
-        LocalFarm.fieldSpan(frame)?.let { span ->
-            if (kotlin.math.abs(span - ZOOM_TARGET) > ZOOM_TOLERANCE + 0.06f) {
+        // Re-lock only if the zoom is clearly off on two checks in a row (a pop-up can hide fields).
+        val span = LocalFarm.fieldSpan(frame)
+        if (span != null && (span < 0.14f || span > 0.45f)) {
+            zoomOffChecks++
+            if (zoomOffChecks >= 2) {
+                zoomOffChecks = 0
                 DebugShots.log(service, "zoom drifted (span=$span), re-locking")
                 zoomOut(acc)
                 return true
             }
-        }
+        } else zoomOffChecks = 0
 
         val scan = LocalFarm.scan(frame)
 
@@ -588,6 +593,7 @@ class BotEngine(private val service: BotService) {
         fieldMap.clear() // positions are relative to the zoom level
 
         var flip = prefs.getBoolean("zoom_flip", false)
+        var noEffect = 0
         for (step in 0 until 8) {
             val frame = service.capture() ?: return
             val span = LocalFarm.fieldSpan(frame)
@@ -603,11 +609,17 @@ class BotEngine(private val service: BotService) {
                 return
             }
             val zoomOutNeeded = miss > 0
-            val strength = (kotlin.math.abs(miss) * 0.8f).coerceIn(0.05f, 0.25f)
+            val strength = (kotlin.math.abs(miss) * 1.2f).coerceIn(0.15f, 0.30f)
             status("Zoom: fields ${(span * 100).toInt()}% wide, adjusting")
             acc.pinch(inward = zoomOutNeeded != flip, strength = strength)
             sleep(900)
             val after = service.capture()?.let { LocalFarm.fieldSpan(it) } ?: continue
+            if (kotlin.math.abs(after - span) < 0.01f) {
+                noEffect++
+                if (noEffect >= 3) { DebugShots.log(service, "pinch has no effect here, keeping the current zoom"); return }
+                continue
+            }
+            noEffect = 0
             if (kotlin.math.abs(after - ZOOM_TARGET) > kotlin.math.abs(miss) + 0.02f) {
                 flip = !flip
                 prefs.edit().putBoolean("zoom_flip", flip).apply()
