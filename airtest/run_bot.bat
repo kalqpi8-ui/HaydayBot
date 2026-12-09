@@ -9,7 +9,7 @@ if not exist "%PYW%" set "PYW=pyw"
 wmic process where "commandline like '%%hayday_bot.py%%' and name like 'python%%'" call terminate >nul 2>&1
 if exist bot.pid for /f %%p in (bot.pid) do taskkill /f /pid %%p >nul 2>&1
 "C:\LDPlayer\LDPlayer9\adb.exe" connect 127.0.0.1:5555
-start "" /min cmd /c ""%PY%" -u hayday_bot.air\hayday_bot.py > bot_console.txt 2>&1"
+start "" "%PYW%" -u hayday_bot.air\hayday_bot.py
 start "HayDay Bot - LIVE LOG" show_log.bat
 echo Bot started in the background. Log: bot_log.txt   Stop: stop_bot.bat
 timeout /t 3 >nul

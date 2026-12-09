@@ -11,9 +11,13 @@ Loop:  zoom out -> harvest all ripe wheat -> replant every empty field
           or the silo is full.  Never taps diamond / speed-up / "+" buttons.
 """
 __author__ = "FarmBot"
-VERSION = "3.3"
+VERSION = "3.4"
 
-import os, time, json, random, faulthandler
+import os, sys, time, json, random, faulthandler
+if sys.stdout is None or sys.stderr is None:       # started with pythonw (no window): write output to a file
+    _con = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bot_console.txt"),
+                "w", buffering=1, encoding="utf-8", errors="replace")
+    sys.stdout = sys.stderr = _con
 import numpy as np
 import cv2
 from airtest.core.api import auto_setup, connect_device, G, sleep
@@ -34,6 +38,7 @@ TPL_DIR = os.path.join(HERE, "tpl")
 STATE_FILE = os.path.join(HERE, "state.json")
 
 auto_setup(__file__)
+ADB_EXE = r"C:\LDPlayer\LDPlayer9\adb.exe"
 open(os.path.join(os.path.dirname(HERE), "bot.pid"), "w").write(str(os.getpid()))
 try:
     connect_device(DEVICE)
@@ -457,6 +462,42 @@ def close_popups(scr=None):
         sleep(0.6)
         scr = None
     return True
+
+
+# ----------------------------------------------------------------- reconnect after LDPlayer restart / resolution change
+def reconnect():
+    """LDPlayer was restarted (e.g. resolution changed): wait for it, connect again, check the screen."""
+    global dev
+    log("lost connection to LDPlayer - waiting for it to come back...")
+    import subprocess
+    while True:
+        try:
+            if os.path.exists(ADB_EXE):
+                subprocess.run([ADB_EXE, "connect", "127.0.0.1:5555"], timeout=15,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                connect_device(DEVICE)
+            except Exception:
+                connect_device("Android:///emulator-5554?touch_method=MAXTOUCH")
+            dev = G.DEVICE
+            w, h = dev.get_current_resolution()
+            w, h = max(w, h), min(w, h)
+            log("connected again - screen %dx%d" % (w, h))
+            if abs(w / float(h) - 16 / 9.0) > 0.03:
+                log("WARNING: %dx%d is not 16:9 - please use 960x540, 1280x720, 1600x900 or 1920x1080" % (w, h))
+            _fg["t"] = 0
+            _cap["adb"] = False
+            LAYOUT.clear()
+            LAYOUT.update({"anchor": None, "t": 0})
+            _tpl_cache.clear()
+            return True
+        except Exception as e:
+            sleep(10)
+
+
+def is_connection_error(e):
+    t = repr(e).lower()
+    return any(k in t for k in ("adb", "device", "connection", "socket", "broken pipe", "refused", "offline", "no screenshot"))
 
 
 # ----------------------------------------------------------------- restart Hay Day
@@ -1153,7 +1194,11 @@ def path_state(scr, path):
 
 
 def main():
-    log("started. wheat:", state.get("wheat"))
+    try:
+        w, h = dev.get_current_resolution()
+        log("started. screen %dx%d, wheat: %s" % (max(w, h), min(w, h), state.get("wheat")))
+    except Exception:
+        log("started. wheat:", state.get("wheat"))
     if RESTART_ON_START:
         restart_hayday("fresh start")
     else:
@@ -1217,6 +1262,9 @@ def main():
             break
         except Exception as e:
             log("error:", repr(e))
+            if is_connection_error(e):
+                reconnect()
+                restart_hayday("LDPlayer was restarted")
             sleep(2)
 
 
