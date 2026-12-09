@@ -11,7 +11,7 @@ Loop:  zoom out -> harvest all ripe wheat -> replant every empty field
           or the silo is full.  Never taps diamond / speed-up / "+" buttons.
 """
 __author__ = "FarmBot"
-VERSION = "3.9"
+VERSION = "4.1"
 
 import os, sys, time, json, random, faulthandler
 if sys.stdout is None or sys.stderr is None:       # started with pythonw (no window): write output to a file
@@ -28,6 +28,8 @@ KEEP_IN_SILO  = 10       # never sell below this many wheat
 SELL_QTY      = 10       # wheat per crate
 START_WHEAT   = 30       # rough wheat count when the bot starts (it tracks from here)
 LOOP_PAUSE    = 1.0      # seconds between cycles when nothing to do
+VISITOR_DEALS = True      # give visitors what they ask for when you have it and they pay enough
+VISITOR_MIN_COINS = 50    # ...at least this many coins
 RESTART_ON_START = True   # restart Hay Day every time the bot starts
 STUCK_MINUTES = 6         # restart Hay Day if nothing was harvested/planted/sold for this long
 HAYDAY_PKG    = "com.supercell.hayday"
@@ -462,6 +464,28 @@ def save_state():
 
 
 # ----------------------------------------------------------------- popups
+def visitor_deal(scr, v):
+    """Accept a visitor's order when the 'Yes, here you go' button is active (you have the items)
+    and the coin reward is at least VISITOR_MIN_COINS. Returns True if accepted."""
+    k = scr.s
+    cx, cy = v[0], v[1]
+    x1, y1, x2, y2 = [int(t) for t in (cx + 170 * k, cy - 132 * k, cx + 240 * k, cy - 77 * k)]
+    coins = read_number(scr.img[max(0, y1):y2, max(0, x1):x2])
+    yx, yy = int(cx + 115 * k), int(cy + 66 * k)
+    patch = scr.img[max(0, yy - int(12 * k)):yy + int(12 * k), max(0, yx - int(150 * k)):yx + int(150 * k)]
+    patch = patch.reshape(-1, 3).astype(int)
+    active = patch.size and (patch[:, 2].mean() - patch[:, 0].mean()) > 70      # orange = you have the items
+    if active and coins is not None and coins >= VISITOR_MIN_COINS:
+        log("visitor deal: %d coins - accepting ('Yes, here you go')" % coins)
+        if safe_touch(yx, yy, scr, "visitor yes"):
+            sleep(1.5)
+            progress()
+            return True
+    else:
+        log("visitor deal skipped (have items: %s, reward: %s coins)" % (bool(active), coins))
+    return False
+
+
 def close_popups(scr=None):
     """Close any window with a red X (Silo Full, event boards, barn...)."""
     for _ in range(4):
@@ -472,8 +496,11 @@ def close_popups(scr=None):
             state["wheat"] = max(state.get("wheat", 0), 140)   # silo is full (~150) -> plenty to sell
             save_state()
         v = scr.find("visitor_wait", 0.80)
-        if v:                                   # a visitor was tapped by accident - send her away politely
-            log("visitor dialog opened - pressing 'Wait a moment'")
+        if v:                                   # a visitor dialog is open
+            if VISITOR_DEALS and visitor_deal(scr, v):
+                scr = None
+                continue
+            log("visitor dialog - pressing 'Wait a moment'")
             dev.touch((int(v[0]), int(v[1])))   # known safe button (no selling, no diamonds)
             sleep(0.8)
             scr = None
@@ -906,6 +933,9 @@ def learn_layout(scr, fm=None, pup=None):
                 keep.append(i)
                 sel |= (lab == i).astype(np.uint8)
                 changed = True
+    world = scr.h / 540.0                       # the farm itself scales with screen height
+    plots = sum(st[i, cv2.CC_STAT_AREA] for i in keep) / (550.0 * world * world)
+    LAYOUT["plots"] = int(round(min(plots, 60)))
     blocks = []
     for i in keep:
         ys, xs = np.where(lab == i)
@@ -958,8 +988,8 @@ def learn_layout(scr, fm=None, pup=None):
             path += seg
     LAYOUT["path"] = path
     LAYOUT["t"] = time.time()
-    log("field grid learned: %d blocks, %d sweep lines, %d points%s" % (
-        len(blocks), sum(len(l) for l in blocks), len(path), "" if pup else " (puppet not seen)"))
+    log("field grid learned: %d blocks, %d sweep lines, %d points, ~%d plots%s" % (
+        len(blocks), sum(len(l) for l in blocks), len(path), LAYOUT.get("plots", 0), "" if pup else " (puppet not seen)"))
     return True
 
 
@@ -1184,6 +1214,60 @@ def plant_all(scr):
     return 1
 
 
+# ----------------------------------------------------------------- v4.1: one probe plot next to the puppet
+PROBE_EVERY = 10      # seconds between checks of the probe plot while waiting
+
+
+def probe_point(scr, path):
+    """The field point nearest the puppet - the ONLY place the bot taps on the fields."""
+    pup = puppet_pos(scr)
+    if not pup or not path:
+        return None
+    fm = field_mask(scr)
+    pts = [p for p in path if near(fm, p, int(5 * scr.s)) > 0.6] or path
+    return min(pts, key=lambda p: (p[0] - pup[0]) ** 2 + (p[1] - pup[1]) ** 2)
+
+
+def find_seed(s2, c):
+    near_px = 260 * s2.s
+    for h in s2.find_all("seed_wheat", 0.60):
+        if abs(h[0] - c[0]) < near_px and abs(h[1] - c[1]) < near_px:
+            corn = s2.find("seed_corn", 0.60, region=h[3])
+            if corn and corn[2] >= h[2]:
+                continue
+            for x1, y1, x2, y2, n in s2.danger_boxes():
+                if x1 <= h[0] <= x2 and y1 <= h[1] <= y2:
+                    break
+            else:
+                return h
+    return None
+
+
+def probe(scr, path):
+    """Tap the probe plot once and see what the game offers: 'sickle', 'seed', 'growing' or None."""
+    p0 = probe_point(scr, path)
+    if not p0:
+        return None, None, None
+    if not safe_touch(p0[0], p0[1], scr, "probe plot next to the puppet"):
+        return None, None, p0
+    sleep(0.45)
+    s2 = shot()
+    sk = s2.find("sickle", 0.70) or s2.find("sickle2", 0.70)
+    if sk:
+        x1, y1, x2, y2 = sk[3]
+        return "sickle", (x1 + (x2 - x1) * 0.30, y1 + (y2 - y1) * 0.30), p0
+    seed = find_seed(s2, p0)
+    if seed:
+        return "seed", (seed[0], seed[1]), p0
+    return "growing", None, p0                      # timer bubble: never touch it (speed-up costs diamonds)
+
+
+def double_sweep(start, path):
+    """Out and back over the whole grid in one drag, so plots missed on the way out get it on the way back."""
+    c = compress(path)
+    drag_path([start] + c + c[::-1][1:])
+
+
 # ----------------------------------------------------------------- sell
 SALE_FIRST_ITEM = (0.260, 0.273)
 SALE_PRICE_MIN = (0.669, 0.530)
@@ -1191,8 +1275,15 @@ SALE_PUT = (0.710, 0.930)
 CRATES = [(x, y) for y in (0.379, 0.659) for x in (0.198, 0.345, 0.493, 0.641, 0.788)]
 
 
+def reserve():
+    """Wheat to keep: enough seed to replant every field, never less than KEEP_IN_SILO."""
+    if LAYOUT.get("plots"):
+        state["plots"] = LAYOUT["plots"]
+    return max(KEEP_IN_SILO, state.get("plots", 0) + 2)
+
+
 def want_sell():
-    return state.get("silo_full") or state.get("wheat", 0) >= KEEP_IN_SILO + SELL_QTY
+    return state.get("silo_full") or state.get("wheat", 0) >= reserve() + SELL_QTY
 
 
 def sell(scr):
@@ -1292,8 +1383,8 @@ def list_one(cs, s):
         return False
     if n is not None:
         state["wheat"] = n
-        if n - SELL_QTY < KEEP_IN_SILO:
-            log("silo has %d wheat - keeping the last %d, not selling" % (n, KEEP_IN_SILO))
+        if n - SELL_QTY < reserve():
+            log("silo has %d wheat - keeping %d for replanting %d fields, not selling" % (n, reserve(), state.get("plots", 0)))
             state["silo_full"] = False
             state["wheat"] = n
             save_state()
@@ -1405,14 +1496,15 @@ def main():
     if RESTART_ON_START:
         restart_hayday("fresh start")
     else:
-        zoom_out(force=True)                   # same zoom every run -> same field grid
+        zoom_out(force=True)
     last_zoom = time.time()
-    waiting_logged = False
+    last_probe = 0
+    waiting_logged = 0
     hang_file = open(os.path.join(os.path.dirname(HERE), "hang_trace.txt"), "a")
     faulthandler.enable(file=hang_file, all_threads=True)
     while True:
         faulthandler.cancel_dump_traceback_later()
-        faulthandler.dump_traceback_later(90, repeat=False, file=hang_file)   # writes where it is stuck
+        faulthandler.dump_traceback_later(120, repeat=False, file=hang_file)
         try:
             if not check_health():
                 log("waiting - Hay Day is not the app on screen")
@@ -1423,48 +1515,57 @@ def main():
             if not view_ok(scr):
                 scr = zoom_out()
                 last_zoom = time.time()
-            elif time.time() - last_zoom > 45:     # keep shop + all fields centred
+            elif time.time() - last_zoom > 45:
                 scr = fit_view(scr)
                 last_zoom = time.time()
             if state.get("silo_full") and time.time() >= state.get("shop_full_until", 0):
                 state["last_shop"] = time.time()
                 sell(scr)
-                scr = shot()
+                continue
             path = sweep(scr)
-            if not path and LAYOUT.get("path"):  # puppet hidden for a moment
+            if not path:
                 sleep(1)
                 continue
-            if not path:                         # grid not known yet - old per-field way
-                h = harvest(scr)
-                plant(shot())
-                sleep(LOOP_PAUSE)
-                continue
-            ripe, empty = path_state(scr, path)
-            if first_field_ripe(scr, path) or ripe > 0.10:
-                waiting_logged = False
-                log("cycle: field next to the puppet is ready (ripe %.0f%%)" % (ripe * 100))
-                h = harvest_all(scr)
-                if h == -1:                      # silo full in the middle: sell, then finish cutting
+            if time.time() - last_probe >= PROBE_EVERY:
+                last_probe = time.time()
+                kind, tool, p0 = probe(scr, path)
+                if kind == "sickle":
+                    log("probe plot is ripe - cutting the whole field grid")
+                    t0 = time.time()
+                    double_sweep(tool, path)
+                    log("harvest sweep done (%.1fs)" % (time.time() - t0))
+                    progress()
+                    state["wheat"] = min(150, state.get("wheat", 0) + len(path) // 3)
+                    save_state()
+                    s3 = wait_settle(why="XP stars")
+                    if s3.find("silo_full", 0.70):
+                        close_popups(s3)
+                        state["last_shop"] = time.time()
+                        sell(shot())
+                        continue
+                    last_probe = 0                   # probe again right away: now it should be empty
+                    continue
+                if kind == "seed":
+                    log("probe plot is empty - sowing the whole field grid")
+                    t0 = time.time()
+                    double_sweep(tool, path)
+                    log("planting sweep done (%.1fs)" % (time.time() - t0))
+                    progress()
+                    wait_settle(2.5, "seed animation")
                     state["last_shop"] = time.time()
-                    sell(shot())
-                    harvest_all(shot())
-                plant_all(shot())
-                state["last_shop"] = time.time()
-                sell(shot())                     # collect coins, fill all crates, advert, come back
-                continue
-            if empty > 0.05:
-                plant_all(scr)
-                continue
+                    sell(shot())                     # collect coins, fill crates, advert, come back
+                    continue
+                if kind == "growing":
+                    if not waiting_logged or time.time() - waiting_logged > 30:
+                        log("probe plot still growing - wheat not ready")
+                        waiting_logged = time.time()
+                    sleep(1.0)                       # let the timer bubble close by itself
             # waiting for the crop: keep the shop busy meanwhile
             if time.time() - state.get("last_shop", 0) > 45 and time.time() >= state.get("shop_full_until", 0):
                 state["last_shop"] = time.time()
-                sell(scr)
+                sell(shot())
                 continue
-            if not waiting_logged or time.time() - waiting_logged > 30:
-                log("waiting for the wheat to grow... (ripe %.0f%%, next shop visit in %ds)" % (
-                    ripe * 100, max(0, 45 - (time.time() - state.get("last_shop", 0)))))
-                waiting_logged = time.time()
-            sleep(2)
+            sleep(1)
         except KeyboardInterrupt:
             break
         except Exception as e:

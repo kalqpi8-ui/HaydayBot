@@ -234,3 +234,7 @@
 18:05:22 [HayDay v3.9] screen still busy after 6s - continuing
 18:05:22 [HayDay v3.9] field grid learned: 1 blocks, 12 sweep lines, 206 points
 18:05:22 [HayDay v3.9] empty plot nearest the puppet at (370, 270)
+18:14:20 [HayDay v4.0] visitor deal: 117 coins - accepting ('Yes, here you go')
+18:14:20 [HayDay v4.0] field grid learned: 1 blocks, 12 sweep lines, 186 points, ~32 plots
+18:17:00 [HayDay v4.0] field grid learned: 1 blocks, 12 sweep lines, 186 points, ~32 plots
+18:18:29 [HayDay v4.1] field grid learned: 1 blocks, 12 sweep lines, 186 points, ~32 plots
