@@ -1390,6 +1390,9 @@ def main():
             if not view_ok(scr):
                 scr = zoom_out()
                 last_zoom = time.time()
+            elif time.time() - last_zoom > 45:     # keep shop + all fields centred
+                scr = fit_view(scr)
+                last_zoom = time.time()
             if state.get("silo_full") and time.time() >= state.get("shop_full_until", 0):
                 state["last_shop"] = time.time()
                 sell(scr)
