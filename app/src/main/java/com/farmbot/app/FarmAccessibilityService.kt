@@ -124,6 +124,30 @@ class FarmAccessibilityService : AccessibilityService() {
         return runGesture(gesture, 450)
     }
 
+    /**
+     * Two-finger pinch around the screen centre.
+     * inward = fingers move together (normally zooms OUT); otherwise they spread (zooms IN).
+     * strength = how far each finger travels, as a fraction of the screen.
+     */
+    fun pinch(inward: Boolean, strength: Float): Boolean {
+        val metrics = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        getSystemService(WindowManager::class.java).defaultDisplay.getRealMetrics(metrics)
+        val w = metrics.widthPixels.toFloat()
+        val h = metrics.heightPixels.toFloat()
+        val cx = w / 2f; val cy = h / 2f
+        val near = 0.06f
+        val far = (near + strength).coerceAtMost(0.40f)
+        val (from, to) = if (inward) far to near else near to far
+        val a = Path().apply { moveTo(cx - w * from, cy - h * from); lineTo(cx - w * to, cy - h * to) }
+        val b = Path().apply { moveTo(cx + w * from, cy + h * from); lineTo(cx + w * to, cy + h * to) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(a, 0, 500))
+            .addStroke(GestureDescription.StrokeDescription(b, 0, 500))
+            .build()
+        return runGesture(gesture, 500)
+    }
+
     private fun runGesture(gesture: GestureDescription, durationMs: Long): Boolean {
         val latch = CountDownLatch(1)
         var ok = false

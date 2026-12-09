@@ -162,6 +162,19 @@ object LocalFarm {
         return PointF(pts.map { it.x }.average().toFloat(), pts.map { it.y }.average().toFloat())
     }
 
+    /**
+     * How wide the field block looks, as a fraction of the screen width (5th-95th percentile
+     * of the field points, so stray points don't count), or null if no fields are visible.
+     */
+    fun fieldSpan(bmp: Bitmap): Float? {
+        val s = scan(bmp, fullFrame = true)
+        val xs = (s.ripe + s.empty + s.growing).map { it.x }.sorted()
+        if (xs.size < 12) return null
+        val lo = xs[(xs.size * 0.05).toInt()]
+        val hi = xs[((xs.size - 1) * 0.95).toInt()]
+        return (hi - lo) / bmp.width
+    }
+
     /** The point with the most same-kind points around it: the middle of a real free field. */
     fun densestTarget(points: List<PointF>, width: Int): PointF {
         val r = width * 0.035f

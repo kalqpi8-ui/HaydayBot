@@ -19,6 +19,8 @@ class BotEngine(private val service: BotService) {
         private const val HISTORY = 6
         private const val MAX_FAILS_BEFORE_BACKOFF = 3
         private const val SELL_EVERY_HARVESTS = 3
+        private const val ZOOM_TARGET = 0.30f     // field block width / screen width
+        private const val ZOOM_TOLERANCE = 0.06f
         private const val SICKLE_CANDIDATES = 5
         private const val SEED_CANDIDATES = 4
     }
@@ -268,6 +270,15 @@ class BotEngine(private val service: BotService) {
             diamondSig = null // the background behind the counter moved
             sleep(1200)
             return true
+        }
+
+        // Keep the zoom locked (it can drift when the user or a gesture changes it).
+        LocalFarm.fieldSpan(frame)?.let { span ->
+            if (kotlin.math.abs(span - ZOOM_TARGET) > ZOOM_TOLERANCE + 0.06f) {
+                DebugShots.log(service, "zoom drifted (span=$span), re-locking")
+                zoomOut(acc)
+                return true
+            }
         }
 
         val scan = LocalFarm.scan(frame)
@@ -548,16 +559,44 @@ class BotEngine(private val service: BotService) {
         stepsInGoal = 0
     }
 
-    /** Pinch out a few times so the whole farm is visible. Extra pinches at max zoom do nothing. */
+    /**
+     * Zoom lock: pinch in small steps until the field block is ~30% of the screen width,
+     * so every field and item is large and clear, and the same every time.
+     * If a pinch moves the zoom the wrong way, the pinch direction is flipped and remembered.
+     */
     private fun zoomOut(acc: FarmAccessibilityService) {
         lastActionAt = System.currentTimeMillis()
         diamondSig = null
         fieldMap.clear() // positions are relative to the zoom level
-        repeat(3) {
-            acc.pinchZoomOut()
-            sleep(500)
+
+        var flip = prefs.getBoolean("zoom_flip", false)
+        for (step in 0 until 8) {
+            val frame = service.capture() ?: return
+            val span = LocalFarm.fieldSpan(frame)
+            if (span == null) {
+                // No fields visible: zoom out once to find them, then measure again.
+                if (step == 0) { status("Zoom: looking for the fields"); acc.pinch(inward = !flip, strength = 0.25f); sleep(900); continue }
+                return
+            }
+            val miss = span - ZOOM_TARGET
+            if (kotlin.math.abs(miss) <= ZOOM_TOLERANCE) {
+                status("Zoom locked (fields ${(span * 100).toInt()}% wide)")
+                DebugShots.log(service, "zoom locked: span=$span")
+                return
+            }
+            val zoomOutNeeded = miss > 0
+            val strength = (kotlin.math.abs(miss) * 0.8f).coerceIn(0.05f, 0.25f)
+            status("Zoom: fields ${(span * 100).toInt()}% wide, adjusting")
+            acc.pinch(inward = zoomOutNeeded != flip, strength = strength)
+            sleep(900)
+            val after = service.capture()?.let { LocalFarm.fieldSpan(it) } ?: continue
+            if (kotlin.math.abs(after - ZOOM_TARGET) > kotlin.math.abs(miss) + 0.02f) {
+                flip = !flip
+                prefs.edit().putBoolean("zoom_flip", flip).apply()
+                DebugShots.log(service, "zoom went the wrong way ($span -> $after), flipping pinch direction")
+            }
+            DebugShots.log(service, "zoom step: span $span -> $after")
         }
-        sleep(800)
     }
 
     private fun switchGoal(next: Goal) {
