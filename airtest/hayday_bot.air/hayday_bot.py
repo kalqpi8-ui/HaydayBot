@@ -1012,7 +1012,7 @@ def first_field_ripe(scr, path):
     return sum(1 for p in first if near(rm, p, int(7 * scr.s)) > 0.4) >= 0.3 * len(first)
 
 
-def wait_settle(max_s=6.0, why="stars"):
+def wait_settle(max_s=3.5, why="stars"):
     """After cutting, XP stars and wheat icons fly across the field. Wait until they are gone
     and the picture stops changing, so taps hit the field and not an animation."""
     t0 = time.time()
@@ -1024,10 +1024,12 @@ def wait_settle(max_s=6.0, why="stars"):
         b, g, r = [s.img[:, :, i].astype(np.int16) for i in range(3)]
         stars = (((b > 190) & (r < 120) & (g > 90) & (g < 210)) * pa).sum() / float(pa.sum() + 1)
         flying = (((r > 225) & (g > 190) & (b < 80)) * pa).sum() / float(pa.sum() + 1)
-        small = cv2.resize(cv2.cvtColor(s.img, cv2.COLOR_BGR2GRAY), (96, 54)).astype(np.float32)
-        diff = 255.0 if prev is None else float(np.abs(small - prev).mean())
-        prev = small
-        if stars < 0.004 and diff < 2.5:
+        # compare only the field area (snow, animals and people move elsewhere all the time)
+        fa = cv2.dilate(s.farm(), np.ones((9, 9), np.uint8)) > 0
+        gray = cv2.cvtColor(s.img, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        diff = 255.0 if prev is None else float(np.abs(gray - prev)[fa].mean()) if fa.any() else 0.0
+        prev = gray
+        if stars < 0.004 and flying < 0.02 and diff < 6:
             calm += 1
             if calm >= 2:
                 if time.time() - t0 > 1.0:
@@ -1044,7 +1046,7 @@ def leftover_pass(kind):
     """Plots the big sweep missed (ripe left after cutting / empty left after sowing):
     sweep tightly over just those, up to two times."""
     for attempt in range(2):
-        s = wait_settle(why="XP stars") if kind == "harvest" else wait_settle(4.0, "seed animation")
+        s = wait_settle(why="XP stars") if kind == "harvest" else wait_settle(2.5, "seed animation")
         if s.find("silo_full", 0.70):
             return
         close_popups(s)
