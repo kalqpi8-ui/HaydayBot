@@ -11,7 +11,7 @@ Loop:  zoom out -> harvest all ripe wheat -> replant every empty field
           or the silo is full.  Never taps diamond / speed-up / "+" buttons.
 """
 __author__ = "FarmBot"
-VERSION = "3.2"
+VERSION = "3.3"
 
 import os, time, json, random, faulthandler
 import numpy as np
@@ -96,7 +96,10 @@ def _adb_screencap():
 
 
 def grab():
-    """Screenshot with a time limit; if the fast method hangs, switch to plain adb screencap."""
+    """Screenshot with a time limit; if the fast method hangs, use plain adb screencap
+    for a minute and then try the fast one again."""
+    if _cap["adb"] and time.time() - _cap.get("since", 0) > 60:
+        _cap["adb"] = False
     if not _cap["adb"]:
         import concurrent.futures as cf
         ex = cf.ThreadPoolExecutor(1)
@@ -108,12 +111,17 @@ def grab():
                 return img
         except Exception:
             ex.shutdown(wait=False)
-        log("fast screenshot failed - switching to adb screencap")
+        log("fast screenshot failed - using adb screencap for a minute")
         _cap["adb"] = True
-    img = _adb_screencap()
-    if img is not None and img.shape[0] > img.shape[1]:          # portrait buffer -> rotate to landscape
-        img = cv2.rotate(img, cv2.ROTATE_90_COUNTERCLOCKWISE)
-    return img
+        _cap["since"] = time.time()
+    for _ in range(3):
+        img = _adb_screencap()
+        if img is not None:
+            if img.shape[0] > img.shape[1]:          # portrait buffer -> rotate to landscape
+                img = cv2.rotate(img, cv2.ROTATE_90_COUNTERCLOCKWISE)
+            return img
+        sleep(1)
+    raise RuntimeError("no screenshot from the emulator")
 
 
 class Screen:
@@ -464,23 +472,40 @@ def failed():
     health["fails"] += 1
 
 
+def launch_hayday():
+    """Open Hay Day the way the app icon does."""
+    try:
+        act = (dev.shell("cmd package resolve-activity --brief %s | tail -n 1" % HAYDAY_PKG) or "").strip()
+        if "/" in act:
+            dev.shell("am start -n %s" % act)
+        else:
+            dev.shell("monkey -p %s -c android.intent.category.LAUNCHER 1" % HAYDAY_PKG)
+        log("opening Hay Day", act if "/" in act else "(monkey)")
+    except Exception as e:
+        log("could not open Hay Day:", repr(e))
+
+
 def restart_hayday(reason):
     """Close Hay Day completely and open it again (like swiping it away and tapping its icon)."""
     log("RESTARTING Hay Day - %s" % reason)
     try:
         dev.shell("am force-stop %s" % HAYDAY_PKG)
         sleep(2)
-        dev.shell("monkey -p %s -c android.intent.category.LAUNCHER 1" % HAYDAY_PKG)
     except Exception as e:
         log("restart failed:", repr(e))
         return False
+    launch_hayday()
     _fg["t"] = 0
     t0 = time.time()
+    last_launch = time.time()
     front_since = None
-    while time.time() - t0 < 90:              # loading screen
+    while time.time() - t0 < 120:             # loading screen
         sleep(2)
         _fg["t"] = 0
         if not hayday_in_front():
+            if time.time() - last_launch > 15:  # launcher still in front - open it again
+                launch_hayday()
+                last_launch = time.time()
             continue
         front_since = front_since or time.time()
         scr = shot()
@@ -508,7 +533,14 @@ def check_health():
         if health["away_since"] is None:
             health["away_since"] = time.time()
         elif time.time() - health["away_since"] > 20:
-            restart_hayday("Hay Day is not on screen")
+            launch_hayday()                     # just bring it back first
+            sleep(10)
+            _fg["t"] = 0
+            if not hayday_in_front():
+                restart_hayday("Hay Day is not on screen")
+            else:
+                health["away_since"] = None
+                zoom_out(force=True)
         return False
     health["away_since"] = None
     if time.time() - health["progress"] > STUCK_MINUTES * 60:
