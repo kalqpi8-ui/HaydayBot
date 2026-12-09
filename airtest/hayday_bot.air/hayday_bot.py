@@ -11,7 +11,7 @@ Loop:  zoom out -> harvest all ripe wheat -> replant every empty field
           or the silo is full.  Never taps diamond / speed-up / "+" buttons.
 """
 __author__ = "FarmBot"
-VERSION = "4.4"
+VERSION = "4.5"
 
 import os, sys, time, json, random, faulthandler
 if sys.stdout is None or sys.stderr is None:       # started with pythonw (no window): write output to a file
@@ -1251,21 +1251,44 @@ def find_seed(s2, c):
 
 
 def probe(scr, path):
-    """Tap the probe plot once and see what the game offers: 'sickle', 'seed', 'growing' or None."""
+    """Tap the probe plot once and see what the game offers: 'sickle', 'seed', 'growing' or None.
+    Both the tool AND the field itself must agree, so a timer bubble is never mistaken for a tool."""
     p0 = probe_point(scr, path)
     if not p0:
         return None, None, None
+    r = int(12 * scr.s)
+    ripe_here = near(scr.ripe_mask(), p0, r)
+    busy = scr.ripe_mask() | growing_mask(scr)
+    empty_here = near(scr.soil_mask(), p0, r) > 0.30 and near(busy, p0, r) < 0.15
     if not safe_touch(p0[0], p0[1], scr, "probe plot next to the puppet"):
         return None, None, p0
     sleep(0.45)
     s2 = shot()
-    sk = s2.find("sickle", 0.70) or s2.find("sickle2", 0.70)
-    if sk:
+    reach = 230 * s2.s
+    sk = None
+    for name in ("sickle", "sickle2"):
+        for h in s2.find_all(name, 0.80):
+            if abs(h[0] - p0[0]) < reach and abs(h[1] - p0[1]) < reach:
+                sk = h
+                break
+        if sk:
+            break
+    if sk and ripe_here > 0.25:
         x1, y1, x2, y2 = sk[3]
         return "sickle", (x1 + (x2 - x1) * 0.30, y1 + (y2 - y1) * 0.30), p0
-    seed = find_seed(s2, p0)
-    if seed:
-        return "seed", (seed[0], seed[1]), p0
+    seed = None
+    for h in s2.find_all("seed_wheat", 0.66):
+        if abs(h[0] - p0[0]) < reach and abs(h[1] - p0[1]) < reach:
+            seed = h
+            break
+    menu = seed is not None and (s2.find("seed_corn", 0.70) is not None)    # the real seed menu shows corn too
+    if seed and menu and empty_here:
+        danger = any(x1 <= seed[0] <= x2 and y1 <= seed[1] <= y2 for x1, y1, x2, y2, n in s2.danger_boxes())
+        if not danger:
+            return "seed", (seed[0], seed[1]), p0
+    if sk or seed:
+        log("probe: tool-like picture but field says %s - not dragging" % (
+            "ripe" if ripe_here > 0.25 else "empty" if empty_here else "growing"))
     return "growing", None, p0                      # timer bubble: never touch it (speed-up costs diamonds)
 
 
