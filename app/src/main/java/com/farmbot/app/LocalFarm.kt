@@ -175,6 +175,16 @@ object LocalFarm {
         return (hi - lo) / bmp.width
     }
 
+    /** Bounding box of the field block (3rd-97th percentile, full screen), or null. */
+    fun fieldBox(bmp: Bitmap): android.graphics.RectF? {
+        val s = scan(bmp, fullFrame = true)
+        val pts = s.ripe + s.empty + s.growing
+        if (pts.size < 12) return null
+        val xs = pts.map { it.x }.sorted(); val ys = pts.map { it.y }.sorted()
+        fun pct(l: List<Float>, f: Double) = l[((l.size - 1) * f).toInt()]
+        return android.graphics.RectF(pct(xs, 0.03), pct(ys, 0.03), pct(xs, 0.97), pct(ys, 0.97))
+    }
+
     /** The point with the most same-kind points around it: the middle of a real free field. */
     fun densestTarget(points: List<PointF>, width: Int): PointF {
         val r = width * 0.035f
@@ -289,10 +299,11 @@ object LocalFarm {
      * so points are grouped into rows by (y + 0.5x), swept bottom to top,
      * alternating left->right and right->left. The drag starts at [start].
      */
-    fun dragPath(start: PointF, points: List<PointF>, width: Int, maxPoints: Int = 80): List<PointF> {
+    fun dragPath(start: PointF, points: List<PointF>, width: Int, maxPoints: Int = 160): List<PointF> {
         if (points.isEmpty()) return listOf(start)
-        val band = width * 0.028f      // about one field row
-        val minGap = width * 0.018f    // drop points closer than this along a row
+        // Rows are thinner than one field row, so no row of fields is skipped even when zoomed out.
+        val band = width * 0.015f
+        val minGap = width * 0.012f    // drop points closer than this along a row
         val rows = points.groupBy { ((it.y + 0.5f * it.x) / band).toInt() }
             .toSortedMap(compareByDescending { it })   // bottom row first
         val path = mutableListOf(start)

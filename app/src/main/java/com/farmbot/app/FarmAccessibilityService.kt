@@ -86,8 +86,8 @@ class FarmAccessibilityService : AccessibilityService() {
                 (points[i].y - points[i - 1].y).toDouble()
             ).toFloat()
         }
-        // About 0.8 px per ms so the game registers every field, at least 400 ms.
-        val duration = (length / 0.8f).toLong().coerceIn(400L, 20_000L)
+        // About 1.1 px per ms: fast, but slow enough for the game to register every field.
+        val duration = (length / 1.1f).toLong().coerceIn(350L, 20_000L)
         return gesture(points, duration)
     }
 
@@ -183,7 +183,7 @@ class FarmAccessibilityService : AccessibilityService() {
         }
         // 1) press and hold on the start point (a tiny 1 px move keeps the path non-empty)
         val hold = Path().apply { moveTo(start.x, start.y); lineTo(start.x + 1f, start.y + 1f) }
-        val pressMs = 250L
+        val pressMs = 150L
         val first = GestureDescription.StrokeDescription(hold, 0, pressMs, true)
         if (!runGesture(GestureDescription.Builder().addStroke(first).build(), pressMs)) return false
         // 2) continue the same finger through the rest of the path

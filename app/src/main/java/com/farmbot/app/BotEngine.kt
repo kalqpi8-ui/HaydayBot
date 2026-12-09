@@ -96,6 +96,7 @@ class BotEngine(private val service: BotService) {
                 if (goal == Goal.FARM && localStep(acc, frame, sellEnabled)) continue
                 // Fast path: once the shop is open, sell locally (the AI only opens the shop).
                 if (goal == Goal.SELL && localSell(acc, frame)) continue
+                if (goal == Goal.SELL && openShopLocally(acc, frame)) continue
 
                 if (!takeBudget()) { status("Daily API limit reached, waiting"); sleep(60_000); continue }
 
@@ -251,7 +252,8 @@ class BotEngine(private val service: BotService) {
         }
 
         // Keep the field block in the middle of the screen (zooming and drags can move the map).
-        val centre = LocalFarm.fieldCentre(frame)
+        val fbox = LocalFarm.fieldBox(frame)
+        val centre = fbox?.let { val v = viewBox(it); PointF(v.centerX(), v.centerY()) }
         val offCentre = centre != null &&
             (centre.x !in w * 0.3f..w * 0.7f || centre.y !in h * 0.3f..h * 0.7f)
         if (!offCentre) centerAttempts = 0
@@ -327,13 +329,13 @@ class BotEngine(private val service: BotService) {
             menuFails = 0
             val swipeOk = acc.swipe(path)
             lastActionAt = System.currentTimeMillis()
-            sleep(1500)
+            sleep(900)
             val after = service.capture()?.let { LocalFarm.scan(it) }
             val worked = after != null && after.ripe.size <= scan.ripe.size / 2
             learn("sickle", worked, SICKLE_CANDIDATES)
             DebugShots.log(service, "harvest swipe ok=$swipeOk ripe ${scan.ripe.size} -> ${after?.ripe?.size} worked=$worked grab#${prefs.getInt("learn_sickle", 0)}")
             if (worked) { harvestedSinceSell = true; harvestsSinceSell++ }
-            sleep(1800) // let the "+N" animations finish
+            sleep(900)
             return true
         }
 
@@ -356,7 +358,7 @@ class BotEngine(private val service: BotService) {
             menuFails = 0
             val swipeOk = acc.swipe(path)
             lastActionAt = System.currentTimeMillis()
-            sleep(1200)
+            sleep(800)
             val after = service.capture()?.let { LocalFarm.scan(it) }
             val worked = after != null && after.empty.size <= scan.empty.size * 2 / 3
             if (!worked) seedCache.remove(areaKey(target, w, h)) // ask again next time
@@ -372,8 +374,8 @@ class BotEngine(private val service: BotService) {
             switchGoal(Goal.SELL)
             return false
         }
-        status("${scan.growing.size} growing spots, checking every 5 s")
-        sleep(5000)
+        status("${scan.growing.size} growing spots, checking every 4 s")
+        sleep(4000)
         return true
     }
 
@@ -582,7 +584,7 @@ class BotEngine(private val service: BotService) {
                 if (empty > 0) append(" at ${list(d.emptyFields)}")
                 append(". Harvest ALL ripe ones first, then plant ALL empty ones (including the ones you just harvested).")
             }
-            sleep(1500) // let the user see the count on the overlay
+            sleep(200)
             switchGoal(Goal.FARM)
             return
         }
@@ -597,10 +599,40 @@ class BotEngine(private val service: BotService) {
         stepsInGoal = 0
     }
 
+    // ---------- view: fields AND roadside shop on screen together ----------
+
+    /** Shop position relative to the field block, in units of the block's width (zoom-independent). */
+    private fun shopRel(): PointF? =
+        if (prefs.contains("shop_dx")) PointF(prefs.getFloat("shop_dx", 0f), prefs.getFloat("shop_dy", 0f)) else null
+
+    private fun shopOnScreen(box: android.graphics.RectF): PointF? = shopRel()?.let {
+        PointF(box.centerX() + it.x * box.width(), box.centerY() + it.y * box.width())
+    }
+
+    /** Box around the fields and the shop (with room for the stall itself). */
+    private fun viewBox(box: android.graphics.RectF): android.graphics.RectF {
+        val u = android.graphics.RectF(box)
+        shopOnScreen(box)?.let { sp ->
+            val pad = box.width() * 0.28f
+            u.union(sp.x - pad, sp.y - pad, sp.x + pad, sp.y + pad)
+        }
+        return u
+    }
+
+    /** Ask the AI once where the shop is, and remember it relative to the fields. */
+    private fun learnShop(frame: Bitmap, box: android.graphics.RectF): Boolean {
+        val sp = runCatching {
+            saleVision.locate(frame, "the ROADSIDE SHOP: a small wooden market stall with a red-and-white striped awning, usually beside the road")
+        }.getOrNull() ?: return false
+        val bw = box.width().coerceAtLeast(1f)
+        prefs.edit().putFloat("shop_dx", (sp.x - box.centerX()) / bw).putFloat("shop_dy", (sp.y - box.centerY()) / bw).apply()
+        DebugShots.log(service, "learned shop position $sp relative to fields $box")
+        return true
+    }
+
     /**
-     * Zoom lock: pinch in small steps until the field block is ~30% of the screen width,
-     * so every field and item is large and clear, and the same every time.
-     * If a pinch moves the zoom the wrong way, the pinch direction is flipped and remembered.
+     * Zoom and pan until the field block AND the roadside shop fit on screen together
+     * (the combined area about 50-78% of the screen), centred. Called at start and after selling.
      */
     private fun zoomOut(acc: FarmAccessibilityService) {
         lastActionAt = System.currentTimeMillis()
@@ -609,44 +641,83 @@ class BotEngine(private val service: BotService) {
 
         var flip = prefs.getBoolean("zoom_flip", false)
         var noEffect = 0
-        for (step in 0 until 8) {
-            val frame = service.capture() ?: return
-            val span1 = LocalFarm.fieldSpan(frame)
-            sleep(400)
-            val span2 = service.capture()?.let { LocalFarm.fieldSpan(it) }
-            // Only trust the measurement if two frames agree (menus and animations disturb it).
-            val span = if (span1 != null && span2 != null && kotlin.math.abs(span1 - span2) < 0.05f) (span1 + span2) / 2 else null
-            if (span == null) {
-                // No fields visible: zoom out once to find them, then measure again.
-                // Zoom out once only if no fields are visible at all; unclear measurements: leave the zoom alone.
-                if (step == 0 && span1 == null && span2 == null) { status("Zoom: looking for the fields"); acc.pinch(inward = !flip, strength = 0.25f); sleep(900); continue }
+        for (step in 0 until 10) {
+            val f1 = service.capture() ?: return
+            val b1 = LocalFarm.fieldBox(f1)
+            sleep(300)
+            val f2 = service.capture() ?: return
+            val b2 = LocalFarm.fieldBox(f2)
+            val w = f2.width; val h = f2.height
+            if (b1 == null || b2 == null) {
+                if (b1 == null && b2 == null && step == 0) {
+                    status("View: looking for the fields"); acc.pinch(inward = !flip, strength = 0.25f); sleep(700); continue
+                }
                 return
             }
-            val miss = span - ZOOM_TARGET
-            if (kotlin.math.abs(miss) <= ZOOM_TOLERANCE) {
-                status("Zoom locked (fields ${(span * 100).toInt()}% wide)")
-                DebugShots.log(service, "zoom locked: span=$span")
-                return
+            // Two frames must agree (menus and animations disturb the measurement).
+            if (kotlin.math.abs(b1.width() - b2.width()) > w * 0.05f) { sleep(400); continue }
+            val box = b2
+
+            if (shopRel() == null && !learnShop(f2, box)) {
+                status("View: zooming out to find the shop")
+                acc.pinch(inward = !flip, strength = 0.2f); sleep(700); continue
             }
-            val zoomOutNeeded = miss > 0
-            val strength = (kotlin.math.abs(miss) * 1.2f).coerceIn(0.15f, 0.30f)
-            status("Zoom: fields ${(span * 100).toInt()}% wide, adjusting")
-            acc.pinch(inward = zoomOutNeeded != flip, strength = strength)
-            sleep(900)
-            val after = service.capture()?.let { LocalFarm.fieldSpan(it) } ?: continue
-            if (kotlin.math.abs(after - span) < 0.01f) {
-                noEffect++
-                if (noEffect >= 3) { DebugShots.log(service, "pinch has no effect here, keeping the current zoom"); return }
+
+            val v = viewBox(box)
+            val fill = maxOf(v.width() / w, v.height() / h)
+            val tooBig = fill > 0.78f
+            val tooSmall = fill < 0.50f
+            if (tooBig || tooSmall) {
+                status(if (tooBig) "View: zooming out (shop + fields)" else "View: zooming in (shop + fields)")
+                val strength = (kotlin.math.abs(fill - 0.65f) * 0.6f).coerceIn(0.12f, 0.28f)
+                acc.pinch(inward = tooBig != flip, strength = strength)
+                sleep(700)
+                val after = service.capture()?.let { LocalFarm.fieldBox(it) } ?: continue
+                val va = viewBox(after)
+                val fillAfter = maxOf(va.width() / w, va.height() / h)
+                if (kotlin.math.abs(fillAfter - fill) < 0.01f) {
+                    if (++noEffect >= 3) { DebugShots.log(service, "pinch has no effect, keeping zoom"); return }
+                    continue
+                }
+                noEffect = 0
+                if (kotlin.math.abs(fillAfter - 0.65f) > kotlin.math.abs(fill - 0.65f) + 0.03f) {
+                    flip = !flip
+                    prefs.edit().putBoolean("zoom_flip", flip).apply()
+                    DebugShots.log(service, "zoom went the wrong way ($fill -> $fillAfter), flipping pinch direction")
+                }
                 continue
             }
-            noEffect = 0
-            if (kotlin.math.abs(after - ZOOM_TARGET) > kotlin.math.abs(miss) + 0.02f) {
-                flip = !flip
-                prefs.edit().putBoolean("zoom_flip", flip).apply()
-                DebugShots.log(service, "zoom went the wrong way ($span -> $after), flipping pinch direction")
+            // Right size: centre the fields + shop on screen.
+            val dx = w / 2f - v.centerX(); val dy = h / 2f - v.centerY()
+            if (kotlin.math.abs(dx) > w * 0.06f || kotlin.math.abs(dy) > h * 0.08f) {
+                status("View: centring shop + fields")
+                val from = PointF(box.centerX().coerceIn(w * 0.2f, w * 0.8f), box.centerY().coerceIn(h * 0.2f, h * 0.8f))
+                acc.pan(from, PointF((from.x + dx).coerceIn(w * 0.1f, w * 0.9f), (from.y + dy).coerceIn(h * 0.1f, h * 0.9f)))
+                sleep(700)
+                continue
             }
-            DebugShots.log(service, "zoom step: span $span -> $after")
+            status("View locked: shop + fields on screen")
+            DebugShots.log(service, "view locked: fill=$fill box=$box shop=${shopOnScreen(box)}")
+            return
         }
+    }
+
+    /** Opens the roadside shop by tapping its remembered position (no AI needed). */
+    private fun openShopLocally(acc: FarmAccessibilityService, frame: Bitmap): Boolean {
+        val box = LocalFarm.fieldBox(frame) ?: return false
+        val sp = shopOnScreen(box) ?: return false
+        if (sp.x !in frame.width * 0.05f..frame.width * 0.95f || sp.y !in frame.height * 0.1f..frame.height * 0.9f) return false
+        status("Opening the shop")
+        acc.tap(sp.x, sp.y)
+        lastActionAt = System.currentTimeMillis()
+        sleep(1200)
+        val f = service.capture() ?: return true
+        if (!LocalShop.isShopOpen(f)) {
+            DebugShots.log(service, "shop tap at $sp didn't open the shop; will relearn")
+            prefs.edit().remove("shop_dx").remove("shop_dy").apply()
+            return false
+        }
+        return true
     }
 
     private fun switchGoal(next: Goal) {
