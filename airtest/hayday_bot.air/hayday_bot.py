@@ -11,7 +11,7 @@ Loop:  zoom out -> harvest all ripe wheat -> replant every empty field
           or the silo is full.  Never taps diamond / speed-up / "+" buttons.
 """
 __author__ = "FarmBot"
-VERSION = "3.1"
+VERSION = "3.2"
 
 import os, time, json, random, faulthandler
 import numpy as np
@@ -435,6 +435,13 @@ def close_popups(scr=None):
             state["silo_full"] = True
             state["wheat"] = max(state.get("wheat", 0), 140)   # silo is full (~150) -> plenty to sell
             save_state()
+        v = scr.find("visitor_wait", 0.80)
+        if v:                                   # a visitor was tapped by accident - send her away politely
+            log("visitor dialog opened - pressing 'Wait a moment'")
+            dev.touch((int(v[0]), int(v[1])))   # known safe button (no selling, no diamonds)
+            sleep(0.8)
+            scr = None
+            continue
         x = scr.find("close_x", 0.78) or scr.find("shop_close", 0.78)
         if not x:
             return False if _ == 0 else True
