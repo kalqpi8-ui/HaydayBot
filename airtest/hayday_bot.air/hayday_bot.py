@@ -11,7 +11,7 @@ Loop:  zoom out -> harvest all ripe wheat -> replant every empty field
           or the silo is full.  Never taps diamond / speed-up / "+" buttons.
 """
 __author__ = "FarmBot"
-VERSION = "4.1"
+VERSION = "4.2"
 
 import os, sys, time, json, random, faulthandler
 if sys.stdout is None or sys.stderr is None:       # started with pythonw (no window): write output to a file
@@ -503,6 +503,13 @@ def close_popups(scr=None):
             log("visitor dialog - pressing 'Wait a moment'")
             dev.touch((int(v[0]), int(v[1])))   # known safe button (no selling, no diamonds)
             sleep(0.8)
+            scr = None
+            continue
+        c = scr.find("continue_btn", 0.80)
+        if c:                                   # Level Up and similar reward screens: "Continue" is safe
+            log("'Continue' screen (level up / reward) - pressing Continue")
+            dev.touch((int(c[0]), int(c[1])))
+            sleep(1.5)
             scr = None
             continue
         x = scr.find("close_x", 0.78) or scr.find("shop_close", 0.78)
