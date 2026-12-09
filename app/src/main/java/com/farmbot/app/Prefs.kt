@@ -19,7 +19,7 @@ object Prefs {
     const val DEFAULT_CROP = "wheat"
     const val DEFAULT_MAX_CALLS = 1500
     const val DEFAULT_SELL_PRICE = 1
-    const val DEFAULT_KEEP_IN_SILO = 20
+    const val DEFAULT_KEEP_IN_SILO = 10
 
     const val HAYDAY_PACKAGE = "com.supercell.hayday"
 

@@ -49,6 +49,10 @@ class MainActivity : Activity() {
         keepInSilo = findViewById(R.id.keepInSilo)
 
         val p = Prefs.get(this)
+        // One-time move to the new default: keep 10 wheat in the silo (the user asked for 10).
+        if (!p.getBoolean("keep10_migrated", false)) {
+            p.edit().putInt(Prefs.KEEP_IN_SILO, Prefs.DEFAULT_KEEP_IN_SILO).putBoolean("keep10_migrated", true).apply()
+        }
         // The AI is now only used for selling and recovery, so default to the stronger model.
         if (p.getString(Prefs.MODEL, null) == Prefs.OLD_DEFAULT_MODEL) {
             p.edit().putString(Prefs.MODEL, Prefs.DEFAULT_MODEL).apply()

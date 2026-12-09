@@ -389,6 +389,13 @@ class BotEngine(private val service: BotService) {
      * tick the free advert, and Put on sale. Sold crates are tapped to collect coins.
      * Returns false if the shop isn't open (the AI then opens it).
      */
+    private val saleVision by lazy {
+        VisionClient(
+            prefs.getString(Prefs.API_KEY, "") ?: "",
+            prefs.getString(Prefs.MODEL, Prefs.DEFAULT_MODEL) ?: Prefs.DEFAULT_MODEL
+        )
+    }
+
     private fun localSell(acc: FarmAccessibilityService, frame: Bitmap): Boolean {
         fun tapAt(p: PointF, f: Bitmap) { val q = LocalShop.px(p, f); acc.tap(q.x, q.y) }
 
@@ -421,7 +428,18 @@ class BotEngine(private val service: BotService) {
                     tapAt(LocalShop.SALE_CLOSE, f); sleep(900)
                     break
                 }
+                // Read how much wheat is in the silo and keep the reserve.
+                val keep = prefs.getInt(Prefs.KEEP_IN_SILO, Prefs.DEFAULT_KEEP_IN_SILO)
+                val inSilo = runCatching { saleVision.readNumber(LocalShop.firstItemCountCrop(f)) }.getOrNull()
+                val canSell = if (inSilo == null) 0 else (inSilo - keep).coerceAtMost(10)
+                DebugShots.log(service, "silo wheat=$inSilo keep=$keep -> can sell $canSell")
+                if (canSell < 1) {
+                    status("Silo has ${inSilo ?: "?"} wheat, keeping $keep - not selling")
+                    tapAt(LocalShop.SALE_CLOSE, f); sleep(900)
+                    break
+                }
                 tapAt(LocalShop.FIRST_ITEM, f); sleep(500)       // wheat, quantity defaults to 10
+                repeat(10 - canSell) { tapAt(LocalShop.QTY_MINUS, f); sleep(150) }   // lower quantity to keep the reserve
                 tapAt(LocalShop.PRICE_MIN, f); sleep(400)        // price straight to minimum
                 val g = service.capture() ?: break
                 if (!advertised && !LocalShop.advertCostsDiamonds(g)) {

@@ -113,6 +113,35 @@ class VisionClient(private val apiKey: String, private val model: String) {
         return parse(text, w, h)
     }
 
+    /** Reads a single number from a small screenshot crop (e.g. the silo wheat count). */
+    fun readNumber(crop: Bitmap): Int? {
+        val big = Bitmap.createScaledBitmap(crop, crop.width * 3, crop.height * 3, true)
+        val png = ByteArrayOutputStream().also { big.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val b64 = Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP)
+        val body = JSONObject()
+            .put("model", model)
+            .put("max_tokens", 10)
+            .put("messages", JSONArray().put(
+                JSONObject().put("role", "user").put("content", JSONArray()
+                    .put(JSONObject().put("type", "image").put("source", JSONObject()
+                        .put("type", "base64").put("media_type", "image/png").put("data", b64)))
+                    .put(JSONObject().put("type", "text").put("text",
+                        "This is a crop from the game Hay Day showing an item count. Reply with only the number, digits only.")))
+            ))
+        val conn = (URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; connectTimeout = 15_000; readTimeout = 30_000; doOutput = true
+            setRequestProperty("x-api-key", apiKey)
+            setRequestProperty("anthropic-version", "2023-06-01")
+            setRequestProperty("content-type", "application/json")
+        }
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        if (conn.responseCode !in 200..299) { conn.disconnect(); return null }
+        val text = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val reply = JSONObject(text).getJSONArray("content").optJSONObject(0)?.optString("text") ?: return null
+        return Regex("\\d+").find(reply)?.value?.toIntOrNull()
+    }
+
     private fun parse(text: String, w: Int, h: Int): Decision {
         val start = text.indexOf('{')
         val end = text.lastIndexOf('}')

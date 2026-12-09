@@ -21,6 +21,13 @@ object LocalShop {
     // New Sale screen
     val FIRST_ITEM = PointF(0.260f, 0.273f)
     val PRICE_MIN = PointF(0.669f, 0.530f)
+    val QTY_MINUS = PointF(0.621f, 0.276f)
+    /** The silo count printed next to the first item in the list (e.g. "34"). */
+    fun firstItemCountCrop(bmp: Bitmap): Bitmap {
+        val x0 = (0.235f * bmp.width).toInt(); val x1 = (0.345f * bmp.width).toInt()
+        val y0 = (0.215f * bmp.height).toInt(); val y1 = (0.365f * bmp.height).toInt()
+        return Bitmap.createBitmap(bmp, x0, y0, x1 - x0, y1 - y0)
+    }
     val ADVERTISE = PointF(0.657f, 0.777f)
     val PUT_ON_SALE = PointF(0.710f, 0.930f)
     val SALE_CLOSE = PointF(0.849f, 0.100f)
