@@ -11,7 +11,7 @@ Loop:  zoom out -> harvest all ripe wheat -> replant every empty field
           or the silo is full.  Never taps diamond / speed-up / "+" buttons.
 """
 __author__ = "FarmBot"
-VERSION = "3.8"
+VERSION = "3.9"
 
 import os, sys, time, json, random, faulthandler
 if sys.stdout is None or sys.stderr is None:       # started with pythonw (no window): write output to a file
@@ -1012,12 +1012,39 @@ def first_field_ripe(scr, path):
     return sum(1 for p in first if near(rm, p, int(7 * scr.s)) > 0.4) >= 0.3 * len(first)
 
 
+def wait_settle(max_s=6.0, why="stars"):
+    """After cutting, XP stars and wheat icons fly across the field. Wait until they are gone
+    and the picture stops changing, so taps hit the field and not an animation."""
+    t0 = time.time()
+    prev = None
+    calm = 0
+    while time.time() - t0 < max_s:
+        s = shot()
+        pa = s.play_area()
+        b, g, r = [s.img[:, :, i].astype(np.int16) for i in range(3)]
+        stars = (((b > 190) & (r < 120) & (g > 90) & (g < 210)) * pa).sum() / float(pa.sum() + 1)
+        flying = (((r > 225) & (g > 190) & (b < 80)) * pa).sum() / float(pa.sum() + 1)
+        small = cv2.resize(cv2.cvtColor(s.img, cv2.COLOR_BGR2GRAY), (96, 54)).astype(np.float32)
+        diff = 255.0 if prev is None else float(np.abs(small - prev).mean())
+        prev = small
+        if stars < 0.004 and diff < 2.5:
+            calm += 1
+            if calm >= 2:
+                if time.time() - t0 > 1.0:
+                    log("screen settled after %.1fs (%s gone)" % (time.time() - t0, why))
+                return s
+        else:
+            calm = 0
+        sleep(0.35)
+    log("screen still busy after %.0fs - continuing" % max_s)
+    return shot()
+
+
 def leftover_pass(kind):
     """Plots the big sweep missed (ripe left after cutting / empty left after sowing):
     sweep tightly over just those, up to two times."""
     for attempt in range(2):
-        sleep(0.6)
-        s = shot()
+        s = wait_settle(why="XP stars") if kind == "harvest" else wait_settle(4.0, "seed animation")
         if s.find("silo_full", 0.70):
             return
         close_popups(s)
@@ -1067,12 +1094,11 @@ def harvest_all(scr):
     if not path:
         return harvest(scr)                      # fallback: old way
     rm = scr.ripe_mask()
-    # tap a ripe spot as close to the start of the sweep as possible
-    tap = None
-    for p in path[:60]:
-        if near(rm, p, int(6 * scr.s)) > 0.4:
-            tap = p
-            break
+    ripe_pts = [p for p in path if near(rm, p, int(6 * scr.s)) > 0.4]
+    pup = puppet_pos(scr)
+    if pup:                                       # cut starting from the ripe plot nearest the puppet
+        ripe_pts.sort(key=lambda p: (p[0] - pup[0]) ** 2 + (p[1] - pup[1]) ** 2)
+    tap = ripe_pts[0] if ripe_pts else None
     if tap is None:
         return 0
     if not safe_touch(tap[0], tap[1], scr, "ripe field"):
@@ -1103,6 +1129,7 @@ def harvest_all(scr):
 
 
 def plant_all(scr):
+    scr = wait_settle(why="XP stars")            # let the harvest animation finish before tapping
     path = sweep(scr)
     if not path:
         return plant(scr)
@@ -1111,9 +1138,13 @@ def plant_all(scr):
     cand = [p for p in path if near(sm, p, int(6 * scr.s)) > 0.35 and near(busy, p, int(6 * scr.s)) < 0.1]
     if not cand:
         return 0
+    pup = puppet_pos(scr)
+    if pup:                                       # start at the empty plot nearest the puppet
+        cand.sort(key=lambda p: (p[0] - pup[0]) ** 2 + (p[1] - pup[1]) ** 2)
+        log("empty plot nearest the puppet at %s" % (cand[0],))
     seed = None
     tried = 0
-    for c in cand[:40:8]:                        # first empty plot near the puppet, retry further along
+    for c in cand[:40:8]:                        # nearest empty plot first, then a few further away
         if not safe_touch(c[0], c[1], scr, "empty field"):
             return 0
         sleep(0.4)

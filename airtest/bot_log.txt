@@ -143,3 +143,94 @@
 17:37:50 [HayDay v3.7] field grid learned: 1 blocks, 12 sweep lines, 204 points
 17:37:51 [HayDay v3.7] field grid learned: 1 blocks, 9 sweep lines, 88 points
 17:37:51 [HayDay v3.7] field grid learned: 1 blocks, 12 sweep lines, 192 points
+18:03:33 [HayDay v3.9] started. screen 960x540, wheat: 30
+18:03:33 [HayDay v3.9] RESTARTING Hay Day - fresh start
+18:03:33 [HayDay v3.9] opening Hay Day (monkey)
+18:03:33 [HayDay v3.9] Farm loaded - bot starts in 5 seconds
+18:03:33 [HayDay v3.9] starting in 5...
+18:03:33 [HayDay v3.9] starting in 4...
+18:03:33 [HayDay v3.9] starting in 3...
+18:03:33 [HayDay v3.9] starting in 2...
+18:03:33 [HayDay v3.9] starting in 1...
+18:03:34 [HayDay v3.9] zooming out (1)
+18:03:35 [HayDay v3.9] zooming out (2)
+18:03:35 [HayDay v3.9] zooming out (3)
+18:03:36 [HayDay v3.9] Hay Day is back - continuing
+18:03:37 [HayDay v3.9] field grid learned: 1 blocks, 12 sweep lines, 204 points
+18:03:37 [HayDay v3.9] cycle: field next to the puppet is ready (ripe 19%)
+18:03:37 [HayDay v3.9] no sickle appeared
+18:03:44 [HayDay v3.9] screen still busy after 6s - continuing
+18:03:44 [HayDay v3.9] field grid learned: 1 blocks, 12 sweep lines, 204 points
+18:03:44 [HayDay v3.9] empty plot nearest the puppet at (345, 323)
+18:03:45 [HayDay v3.9] fast drag failed (No module named 'airtest.core.android') - using swipe_along
+18:03:45 [HayDay v3.9] planting sweep over whole field grid (204 pts, 0.0s)
+18:03:50 [HayDay v3.9] screen still busy after 4s - continuing
+18:03:50 [HayDay v3.9] plant: 5 plots missed - going over them again
+18:03:51 [HayDay v3.9] shop did not open
+18:03:53 [HayDay v3.9] cycle: field next to the puppet is ready (ripe 22%)
+18:03:53 [HayDay v3.9] no sickle appeared
+18:03:59 [HayDay v3.9] screen still busy after 6s - continuing
+18:04:00 [HayDay v3.9] empty plot nearest the puppet at (345, 323)
+18:04:01 [HayDay v3.9] fast drag failed (No module named 'airtest.core.android') - using swipe_along
+18:04:01 [HayDay v3.9] planting sweep over whole field grid (204 pts, 0.0s)
+18:04:05 [HayDay v3.9] screen still busy after 4s - continuing
+18:04:06 [HayDay v3.9] plant: 4 plots missed - going over them again
+18:04:06 [HayDay v3.9] fast drag failed (No module named 'airtest.core.android') - using swipe_along
+18:04:10 [HayDay v3.9] screen still busy after 4s - continuing
+18:04:10 [HayDay v3.9] plant: 4 plots missed - going over them again
+18:04:11 [HayDay v3.9] shop did not open
+18:04:12 [HayDay v3.9] cycle: field next to the puppet is ready (ripe 22%)
+18:04:12 [HayDay v3.9] no sickle appeared
+18:04:19 [HayDay v3.9] screen still busy after 6s - continuing
+18:04:19 [HayDay v3.9] empty plot nearest the puppet at (471, 323)
+18:04:20 [HayDay v3.9] fast drag failed (No module named 'airtest.core.android') - using swipe_along
+18:04:20 [HayDay v3.9] planting sweep over whole field grid (204 pts, 0.0s)
+18:04:24 [HayDay v3.9] screen still busy after 4s - continuing
+18:04:25 [HayDay v3.9] plant: 4 plots missed - going over them again
+18:04:25 [HayDay v3.9] shop did not open
+18:04:26 [HayDay v3.9] cycle: field next to the puppet is ready (ripe 22%)
+18:04:26 [HayDay v3.9] no sickle appeared
+18:04:30 [HayDay v3.9] started. screen 960x540, wheat: 30
+18:04:30 [HayDay v3.9] RESTARTING Hay Day - fresh start
+18:04:30 [HayDay v3.9] opening Hay Day (monkey)
+18:04:30 [HayDay v3.9] Farm loaded - bot starts in 5 seconds
+18:04:30 [HayDay v3.9] starting in 5...
+18:04:30 [HayDay v3.9] starting in 4...
+18:04:30 [HayDay v3.9] starting in 3...
+18:04:30 [HayDay v3.9] starting in 2...
+18:04:30 [HayDay v3.9] starting in 1...
+18:04:31 [HayDay v3.9] zooming out (1)
+18:04:31 [HayDay v3.9] zooming out (2)
+18:04:32 [HayDay v3.9] zooming out (3)
+18:04:32 [HayDay v3.9] Hay Day is back - continuing
+18:04:34 [HayDay v3.9] field grid learned: 1 blocks, 12 sweep lines, 204 points
+18:04:34 [HayDay v3.9] cycle: field next to the puppet is ready (ripe 19%)
+18:04:34 [HayDay v3.9] no sickle appeared
+18:04:40 [HayDay v3.9] screen still busy after 6s - continuing
+18:04:41 [HayDay v3.9] empty plot nearest the puppet at (468, 323)
+18:04:41 [HayDay v3.9] fast drag failed (No module named 'airtest.core.android') - using swipe_along
+18:04:41 [HayDay v3.9] planting sweep over whole field grid (204 pts, 0.0s)
+18:04:45 [HayDay v3.9] screen still busy after 4s - continuing
+18:04:46 [HayDay v3.9] plant: 4 plots missed - going over them again
+18:04:47 [HayDay v3.9] shop did not open
+18:04:48 [HayDay v3.9] cycle: field next to the puppet is ready (ripe 19%)
+18:04:48 [HayDay v3.9] no sickle appeared
+18:04:54 [HayDay v3.9] screen still busy after 6s - continuing
+18:04:55 [HayDay v3.9] empty plot nearest the puppet at (468, 323)
+18:04:55 [HayDay v3.9] fast drag failed (No module named 'airtest.core.android') - using swipe_along
+18:04:55 [HayDay v3.9] planting sweep over whole field grid (204 pts, 0.0s)
+18:05:00 [HayDay v3.9] screen still busy after 4s - continuing
+18:05:01 [HayDay v3.9] plant: 4 plots missed - going over them again
+18:05:03 [HayDay v3.9] shop did not open
+18:05:04 [HayDay v3.9] cycle: field next to the puppet is ready (ripe 19%)
+18:05:04 [HayDay v3.9] no sickle appeared
+18:05:10 [HayDay v3.9] screen still busy after 6s - continuing
+18:05:11 [HayDay v3.9] seed menu did not open at (544, 389) - trying another plot
+18:05:12 [HayDay v3.9] seed menu did not open at (568, 216) - trying another plot
+18:05:13 [HayDay v3.9] seed menu did not open at (584, 342) - trying another plot
+18:05:13 [HayDay v3.9] shop did not open
+18:05:15 [HayDay v3.9] cycle: field next to the puppet is ready (ripe 19%)
+18:05:15 [HayDay v3.9] no sickle appeared
+18:05:22 [HayDay v3.9] screen still busy after 6s - continuing
+18:05:22 [HayDay v3.9] field grid learned: 1 blocks, 12 sweep lines, 206 points
+18:05:22 [HayDay v3.9] empty plot nearest the puppet at (370, 270)
