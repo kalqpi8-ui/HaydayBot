@@ -11,7 +11,7 @@ Loop:  zoom out -> harvest all ripe wheat -> replant every empty field
           or the silo is full.  Never taps diamond / speed-up / "+" buttons.
 """
 __author__ = "FarmBot"
-VERSION = "3.4"
+VERSION = "3.6"
 
 import os, sys, time, json, random, faulthandler
 if sys.stdout is None or sys.stderr is None:       # started with pythonw (no window): write output to a file
@@ -136,7 +136,8 @@ class Screen:
         self.img = img if img is not None else grab()
         self.h, self.w = self.img.shape[:2]
         self.s = self.w / 960.0          # templates were cut at 960x540
-        self.small = cv2.resize(self.img, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+        self.mf = 0.5 if self.w >= 900 else 1.0          # match on half size only for big screens
+        self.small = cv2.resize(self.img, None, fx=self.mf, fy=self.mf, interpolation=cv2.INTER_AREA) if self.mf != 1.0 else self.img
         self._memo = {}
 
     def P(self, fx, fy):                 # fraction -> pixel
@@ -145,25 +146,28 @@ class Screen:
     def find_all(self, name, thr=0.80, region=None, scales=(1.0, 0.85, 1.15, 0.72)):
         """Return [(cx, cy, score, (x1,y1,x2,y2))] best first, non-overlapping.
         Matching runs on a half-size image for speed."""
+        if self.w < 900:
+            thr = thr - 0.12          # small screens: blurrier images, lower scores
         key = (name, thr, tuple(region) if region else None)
         if key in self._memo:
             return self._memo[key]
         img = self.small
         ox = oy = 0
         if region:
-            x1, y1, x2, y2 = [max(0, int(v) // 2) for v in region]
+            x1, y1, x2, y2 = [max(0, int(int(v) * self.mf)) for v in region]
             img = img[y1:y2, x1:x2]
             ox, oy = x1, y1
         hits = []
         for sc in scales:
-            t = tpl(name, self.s * sc * 0.5)
+            t = tpl(name, self.s * sc * self.mf)
             th, tw = t.shape[:2]
             if th < 6 or tw < 6 or th >= img.shape[0] or tw >= img.shape[1]:
                 continue
             res = cv2.matchTemplate(img, t, cv2.TM_CCOEFF_NORMED)
             ys, xs = np.where(res >= thr)
             for y, x in zip(ys, xs):
-                hits.append((float(res[y, x]), (x + ox) * 2, (y + oy) * 2, tw * 2, th * 2))
+                k = 1.0 / self.mf
+                hits.append((float(res[y, x]), int((x + ox) * k), int((y + oy) * k), int(tw * k), int(th * k)))
             if hits and max(h[0] for h in hits) > 0.93:
                 break                         # good enough, skip other scales
         hits.sort(reverse=True)
@@ -391,10 +395,12 @@ def read_number(img):
     b, g, r = [img[:, :, i].astype(np.int16) for i in range(3)]
     wh = ((r > 215) & (g > 215) & (b > 205)).astype(np.uint8)
     n, lab, st, _ = cv2.connectedComponentsWithStats(wh, 4)
-    hs = img.shape[0]
+    hs, ws = img.shape[:2]
     parts = []
     for i in range(1, n):
         x, y, w, h, a = st[i]
+        if x == 0 or y == 0 or x + w >= ws or y + h >= hs:
+            continue                                     # cut by the crop edge - not a digit
         if hs * 0.25 < h < hs * 0.85 and w < h * 1.1 and a > 15:
             parts.append((x, (lab[y:y + h, x:x + w] == i).astype(np.uint8)))
     if not parts:
@@ -419,14 +425,26 @@ def read_number(img):
 
 def sale_wheat_count(s):
     """Wheat count on the first item tile of the New Sale screen."""
-    x1, y1, x2, y2 = [int(v * s.s) for v in (215, 135, 310, 190)]
-    return read_number(s.img[y1:y2, x1:x2])
+    regions = []
+    t = s.find("sale_wheat", 0.70)
+    if t:                                                                # any layout: next to the wheat icon
+        cx, cy = t[0], t[1]
+        regions.append(tuple(int(v) for v in (cx - 40 * s.s, cy - 15 * s.s, cx + 62 * s.s, cy + 48 * s.s)))
+    if abs(s.w / float(s.h) - 16 / 9.0) < 0.05:
+        regions.append(tuple(int(v * s.s) for v in (215, 135, 310, 190)))  # 16:9 layout
+    for x1, y1, x2, y2 in regions:
+        n = read_number(s.img[max(0, y1):y2, max(0, x1):x2])
+        if n is not None and n <= 999:
+            return n
+    return None
 
 
 # ----------------------------------------------------------------- state
 def load_state():
     try:
-        return json.load(open(STATE_FILE))
+        st = json.load(open(STATE_FILE))
+        st["wheat"] = min(150, st.get("wheat", 0))
+        return st
     except Exception:
         return {"wheat": START_WHEAT, "silo_full": False}
 
@@ -679,7 +697,7 @@ def harvest(scr):
     grab = (x1 + (x2 - x1) * 0.30, y1 + (y2 - y1) * 0.30)
     drag_path([grab] + path)
     n = len(ripe)
-    state["wheat"] = state.get("wheat", 0) + 2 * max(1, len(path) // 6)
+    state["wheat"] = min(150, state.get("wheat", 0) + 2 * max(1, len(path) // 6))
     save_state()
     log("harvested ~%d spots" % len(path))
     progress()
@@ -955,7 +973,7 @@ def harvest_all(scr):
     drag_path([grab] + compress(path))
     log("harvest sweep over whole field grid (%d pts, %.1fs)" % (len(path), time.time() - t0))
     progress()
-    state["wheat"] = state.get("wheat", 0) + len(path) // 3
+    state["wheat"] = min(150, state.get("wheat", 0) + len(path) // 3)
     save_state()
     sleep(0.5)
     s3 = shot()
@@ -1041,13 +1059,10 @@ def sell(scr):
     for rnd in range(4):                     # crates sell almost instantly at 1 coin -> repeat
         # 1) collect every SOLD crate (frees the slot, gives the coins)
         got = 0
-        for fx, fy in CRATES:
-            x, y = s.P(fx, fy)
-            box = (x - 75 * s.s, y - 75 * s.s, x + 75 * s.s, y + 75 * s.s)
-            if s.find("crate_sold", 0.72, box):
-                safe_touch(x, y, s, "collect sold crate")
-                got += 1
-                sleep(0.25)
+        for h in s.find_all("crate_sold", 0.72):
+            safe_touch(h[0], h[1] + 20 * s.s, s, "collect sold crate")
+            got += 1
+            sleep(0.25)
         if got:
             log("collected %d sold crates" % got)
             progress()
@@ -1059,7 +1074,7 @@ def sell(scr):
         # 2) fill every free slot
         listed = 0
         while True:                           # list_one() reads the real silo count and stops at the reserve
-            cs = s.find("create_sale", 0.70)
+            cs = s.find("create_sale", 0.65)
             if not cs:
                 break
             if not list_one(cs, s):
@@ -1071,7 +1086,7 @@ def sell(scr):
             break
         sleep(1.0)                            # give buyers a moment, then collect again
         s = shot()
-    if not s.find("create_sale", 0.70) and not s.find("crate_sold", 0.72):
+    if not s.find("create_sale", 0.65) and not s.find("crate_sold", 0.72):
         state["shop_full_until"] = time.time() + 120
         save_state()
     # 3) make sure one crate carries the free advert
@@ -1086,6 +1101,21 @@ def sell(scr):
     return sold_any
 
 
+SALE_REL = {"item": (-72, 82), "price_min": (319, 222), "put": (367, 438)}   # offsets from "Silo Storage" title (960 px units)
+
+
+def sale_pos(s, what, tpl_name, frac):
+    """Button on the New Sale screen: by its picture, else relative to the title, else by screen fraction."""
+    t = s.find(tpl_name, 0.72)
+    if t:
+        return t[0], t[1]
+    ti = s.find("sale_title", 0.70)
+    if ti:
+        dx, dy = SALE_REL[what]
+        return int(ti[0] + dx * s.s), int(ti[1] + dy * s.s)
+    return s.P(*frac)
+
+
 def list_one(cs, s):
     safe_touch(cs[0], cs[1], s, "new sale")
     sleep(0.7)
@@ -1097,8 +1127,9 @@ def list_one(cs, s):
         close_popups(s)
         return False
     n = sale_wheat_count(s)
-    if n is None and not want_sell():
-        log("could not read the wheat count - not selling this time")
+    dbg(s, "2_newsale")
+    if n is None and not state.get("silo_full"):
+        log("could not read the wheat count - not selling (keeps the reserve safe)")
         close_popups(s)
         return False
     if n is not None:
@@ -1110,20 +1141,26 @@ def list_one(cs, s):
             save_state()
             close_popups(s)
             return False
-    x, y = s.P(*SALE_FIRST_ITEM)
+    x, y = sale_pos(s, "item", "sale_wheat", SALE_FIRST_ITEM)
     safe_touch(x, y, s, "pick wheat")
     sleep(0.35)
-    x, y = s.P(*SALE_PRICE_MIN)
+    s = shot()
+    x, y = sale_pos(s, "price_min", "price_min", SALE_PRICE_MIN)
     safe_touch(x, y, s, "price min")
     sleep(0.25)
     s = shot()
-    adv = s.find("advert_off", 0.80)
+    adv = s.find("advert_off", 0.80) or s.find("edit_adv_off", 0.82)
     if adv and not s.find("advert_on", 0.80):
         safe_touch(adv[0], adv[1], s, "advertise")
         sleep(0.25)
-    x, y = s.P(*SALE_PUT)
+    x, y = sale_pos(s, "put", "put_on_sale", SALE_PUT)
     safe_touch(x, y, s, "put on sale")
     sleep(0.7)
+    if shot().find("sale_title", 0.70):
+        log("sale screen still open - listing did not go through")
+        close_popups()
+        failed()
+        return False
     state["wheat"] = max(0, state.get("wheat", 0) - SELL_QTY)
     state["silo_full"] = False
     save_state()
@@ -1139,15 +1176,13 @@ def advertise_existing():
     s = shot()
     if not s.find("shop_close", 0.75):
         return False
-    if s.find("ad_paper", 0.75):
+    if s.find("ad_paper", 0.85):
         return False                              # already advertised
     crate = None
-    for fx, fy in CRATES:
-        x, y = s.P(fx, fy)
-        box = (x - 75 * s.s, y - 75 * s.s, x + 75 * s.s, y + 75 * s.s)
-        if s.find("crate_wheat", 0.60, box):
-            crate = (x, y)
-            break
+    hits = s.find_all("crate_wheat", 0.60)
+    if hits:
+        h = hits[0]
+        crate = (h[0], h[1] + 15 * s.s)
     if not crate:
         return False
     safe_touch(crate[0], crate[1], s, "open crate for advert")
@@ -1164,7 +1199,14 @@ def advertise_existing():
         safe_touch(adv[0], adv[1], s, "tick advertise")
         sleep(0.5)
         s = shot()
-    btn = s.find("create_ad_on", 0.85)
+    btn = None
+    cand = s.find("create_ad_on", 0.55) or s.find("create_ad_off", 0.55)
+    if cand:
+        x1, y1, x2, y2 = [int(v) for v in cand[3]]
+        patch = s.img[max(0, y1):y2, max(0, x1):x2].reshape(-1, 3).astype(int)
+        b_, g_, r_ = patch[:, 0].mean(), patch[:, 1].mean(), patch[:, 2].mean()
+        if r_ - b_ > 70:                         # orange = active (free advert); grey = not available
+            btn = cand
     if btn:
         safe_touch(btn[0], btn[1], s, "create advertisement")
         sleep(1.0)
@@ -1254,9 +1296,10 @@ def main():
                 state["last_shop"] = time.time()
                 sell(scr)
                 continue
-            if not waiting_logged:
-                log("waiting for the wheat to grow...")
-                waiting_logged = True
+            if not waiting_logged or time.time() - waiting_logged > 30:
+                log("waiting for the wheat to grow... (ripe %.0f%%, next shop visit in %ds)" % (
+                    ripe * 100, max(0, 90 - (time.time() - state.get("last_shop", 0)))))
+                waiting_logged = time.time()
             sleep(2)
         except KeyboardInterrupt:
             break
