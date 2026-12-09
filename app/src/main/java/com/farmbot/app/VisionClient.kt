@@ -113,6 +113,42 @@ class VisionClient(private val apiKey: String, private val model: String) {
         return parse(text, w, h)
     }
 
+    /**
+     * Asks the model where one specific thing is on screen. Returns its pixel position
+     * in the full frame, or null if it isn't visible.
+     */
+    fun locate(frame: Bitmap, what: String): PointF? {
+        val w = SEND_WIDTH
+        val h = (frame.height * SEND_WIDTH.toFloat() / frame.width).roundToInt()
+        val image = drawGrid(Bitmap.createScaledBitmap(frame, w, h, true))
+        val jpeg = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        val b64 = Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP)
+        val prompt = "Hay Day screenshot, $w x $h pixels, faint grid every $GRID px labelled with coordinates. " +
+            "Find $what. Reply with ONLY JSON {\"x\":..,\"y\":..} giving its centre in pixels, or {\"x\":-1,\"y\":-1} if it is not visible."
+        val body = JSONObject().put("model", model).put("max_tokens", 60).put("messages", JSONArray().put(
+            JSONObject().put("role", "user").put("content", JSONArray()
+                .put(JSONObject().put("type", "image").put("source", JSONObject()
+                    .put("type", "base64").put("media_type", "image/jpeg").put("data", b64)))
+                .put(JSONObject().put("type", "text").put("text", prompt)))))
+        val conn = (URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; connectTimeout = 15_000; readTimeout = 40_000; doOutput = true
+            setRequestProperty("x-api-key", apiKey)
+            setRequestProperty("anthropic-version", "2023-06-01")
+            setRequestProperty("content-type", "application/json")
+        }
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        if (conn.responseCode !in 200..299) { conn.disconnect(); return null }
+        val text = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val reply = JSONObject(text).getJSONArray("content").optJSONObject(0)?.optString("text") ?: return null
+        val a = reply.indexOf('{'); val b = reply.lastIndexOf('}')
+        if (a < 0 || b <= a) return null
+        val j = JSONObject(reply.substring(a, b + 1))
+        val x = j.optDouble("x", -1.0).toFloat(); val y = j.optDouble("y", -1.0).toFloat()
+        if (x < 0 || y < 0 || x > w || y > h) return null
+        return PointF(x * frame.width / w, y * frame.height / h)
+    }
+
     /** Reads a single number from a small screenshot crop (e.g. the silo wheat count). */
     fun readNumber(crop: Bitmap): Int? {
         val big = Bitmap.createScaledBitmap(crop, crop.width * 3, crop.height * 3, true)

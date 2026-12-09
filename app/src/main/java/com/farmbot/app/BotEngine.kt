@@ -274,17 +274,7 @@ class BotEngine(private val service: BotService) {
         }
 
         // Keep the zoom locked (it can drift when the user or a gesture changes it).
-        // Re-lock only if the zoom is clearly off on two checks in a row (a pop-up can hide fields).
-        val span = LocalFarm.fieldSpan(frame)
-        if (span != null && (span < 0.14f || span > 0.45f)) {
-            zoomOffChecks++
-            if (zoomOffChecks >= 2) {
-                zoomOffChecks = 0
-                DebugShots.log(service, "zoom drifted (span=$span), re-locking")
-                zoomOut(acc)
-                return true
-            }
-        } else zoomOffChecks = 0
+        // (Zoom is locked once at start; re-measuring during play was unreliable when menus cover fields.)
 
         val scan = LocalFarm.scan(frame)
 
@@ -315,7 +305,7 @@ class BotEngine(private val service: BotService) {
             if (seedMenu) {
                 // The "ripe" spot was the yellow pointer of a seed menu (or an empty field):
                 // the seed menu is open, so use it to plant right away.
-                val seedAt = LocalFarm.findNear(menu, LocalFarm.expectedSeed(target, w, h), 0.06f, LocalFarm.isWheatIcon)
+                val seedAt = wheatSeedIn(menu, target)
                 val emptySpots = sweepPoints(scan.empty, frame)
                 DebugShots.log(service, "harvest tap opened the seed menu -> planting instead (seed=$seedAt empty=${scan.empty.size})")
                 if (seedAt != null && emptySpots.isNotEmpty()) {
@@ -356,9 +346,8 @@ class BotEngine(private val service: BotService) {
             val menu = service.capture() ?: return true
             val expected = LocalFarm.expectedSeed(target, w, h)
             // Only drag a seed if the seed menu really opened (not a timer pop-up or the sickle).
-            val seed = if (!LocalFarm.isSeedMenuOpen(menu, target)) null
-                else LocalFarm.findNear(menu, expected, 0.06f, LocalFarm.isWheatIcon)
-            val grab = if (seed != null) seedCandidate(expected, seed, w, h) else expected
+            val seed = if (!LocalFarm.isSeedMenuOpen(menu, target)) null else wheatSeedIn(menu, target)
+            val grab = seed ?: expected
             val path = if (seed != null) LocalFarm.dragPath(grab, sweepPoints(scan.empty, frame), w) else emptyList()
             DebugShots.log(service, "plant: frame ${w}x$h empty=${scan.empty.size} tap=$target tapOk=$tapOk expected=$expected seed=$seed pathPts=${path.size}")
             DebugShots.shot(service, "plant", menu, scan,
@@ -370,7 +359,7 @@ class BotEngine(private val service: BotService) {
             sleep(1200)
             val after = service.capture()?.let { LocalFarm.scan(it) }
             val worked = after != null && after.empty.size <= scan.empty.size * 2 / 3
-            learn("seed", worked, SEED_CANDIDATES)
+            if (!worked) seedCache.remove(areaKey(target, w, h)) // ask again next time
             DebugShots.log(service, "plant swipe ok=$swipeOk empty ${scan.empty.size} -> ${after?.empty?.size} worked=$worked grab#${prefs.getInt("learn_seed", 0)}")
             sleep(1500)
             return true
@@ -469,6 +458,32 @@ class BotEngine(private val service: BotService) {
         harvestsSinceSell = 0
         switchGoal(Goal.FARM)
         return true
+    }
+
+    // ---------- wheat seed location ----------
+
+    /** Seed menu layout depends on where the field was tapped: remember the offset per screen area. */
+    private val seedCache = HashMap<Int, PointF>()
+    private fun areaKey(tap: PointF, w: Int, h: Int) = (tap.x / w * 4).toInt() * 10 + (tap.y / h * 4).toInt()
+
+    /**
+     * Where the WHEAT seed is in the open seed menu. Uses the remembered offset for this screen area
+     * if the wheat icon is still there; otherwise asks the AI (one call) and remembers the answer.
+     * Never returns a "+" button (the AI is told to avoid them).
+     */
+    private fun wheatSeedIn(menu: Bitmap, tap: PointF): PointF? {
+        val w = menu.width; val h = menu.height
+        val key = areaKey(tap, w, h)
+        seedCache[key]?.let { off ->
+            val p = PointF(tap.x + off.x * w, tap.y + off.y * h)
+            if (LocalFarm.findNear(menu, p, 0.025f, LocalFarm.isWheatIcon) != null) return p
+        }
+        val found = runCatching {
+            saleVision.locate(menu, "the WHEAT seed icon (golden wheat stalks with a small number badge next to it) in the open seed menu - NOT a round yellow '+' button, NOT corn, NOT carrot, NOT soybean, NOT sugarcane")
+        }.getOrNull() ?: return null
+        seedCache[key] = PointF((found.x - tap.x) / w, (found.y - tap.y) / h)
+        DebugShots.log(service, "AI located wheat seed at $found (tap $tap), cached for this area")
+        return found
     }
 
     // ---------- self-learning ----------
@@ -596,10 +611,15 @@ class BotEngine(private val service: BotService) {
         var noEffect = 0
         for (step in 0 until 8) {
             val frame = service.capture() ?: return
-            val span = LocalFarm.fieldSpan(frame)
+            val span1 = LocalFarm.fieldSpan(frame)
+            sleep(400)
+            val span2 = service.capture()?.let { LocalFarm.fieldSpan(it) }
+            // Only trust the measurement if two frames agree (menus and animations disturb it).
+            val span = if (span1 != null && span2 != null && kotlin.math.abs(span1 - span2) < 0.05f) (span1 + span2) / 2 else null
             if (span == null) {
                 // No fields visible: zoom out once to find them, then measure again.
-                if (step == 0) { status("Zoom: looking for the fields"); acc.pinch(inward = !flip, strength = 0.25f); sleep(900); continue }
+                // Zoom out once only if no fields are visible at all; unclear measurements: leave the zoom alone.
+                if (step == 0 && span1 == null && span2 == null) { status("Zoom: looking for the fields"); acc.pinch(inward = !flip, strength = 0.25f); sleep(900); continue }
                 return
             }
             val miss = span - ZOOM_TARGET
