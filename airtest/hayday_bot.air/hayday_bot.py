@@ -1285,7 +1285,8 @@ CRATES = [(x, y) for y in (0.379, 0.659) for x in (0.198, 0.345, 0.493, 0.641, 0
 def reserve():
     """Wheat to keep: enough seed to replant every field, never less than KEEP_IN_SILO."""
     if LAYOUT.get("plots"):
-        state["plots"] = LAYOUT["plots"]
+        # fields never shrink: keep the largest count seen (estimates wobble when plots are hidden)
+        state["plots"] = max(state.get("plots", 0), LAYOUT["plots"])
     return max(KEEP_IN_SILO, state.get("plots", 0) + 2)
 
 
