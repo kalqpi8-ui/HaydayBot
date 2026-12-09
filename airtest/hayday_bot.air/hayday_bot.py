@@ -11,7 +11,7 @@ Loop:  zoom out -> harvest all ripe wheat -> replant every empty field
           or the silo is full.  Never taps diamond / speed-up / "+" buttons.
 """
 __author__ = "FarmBot"
-VERSION = "4.2"
+VERSION = "4.3"
 
 import os, sys, time, json, random, faulthandler
 if sys.stdout is None or sys.stderr is None:       # started with pythonw (no window): write output to a file
@@ -1542,7 +1542,7 @@ def main():
                     double_sweep(tool, path)
                     log("harvest sweep done (%.1fs)" % (time.time() - t0))
                     progress()
-                    state["wheat"] = min(150, state.get("wheat", 0) + len(path) // 3)
+                    state["wheat"] = min(150, state.get("wheat", 0) + 2 * max(1, state.get("plots", 0) or 10))
                     save_state()
                     s3 = wait_settle(why="XP stars")
                     if s3.find("silo_full", 0.70):
@@ -1553,9 +1553,25 @@ def main():
                     last_probe = 0                   # probe again right away: now it should be empty
                     continue
                 if kind == "seed":
-                    log("probe plot is empty - sowing the whole field grid")
+                    seeds = int(state.get("wheat", 0))
+                    plots = max(1, state.get("plots", 0) or LAYOUT.get("plots", 0) or 1)
                     t0 = time.time()
-                    double_sweep(tool, path)
+                    if seeds >= plots + 2:
+                        log("probe plot is empty - sowing the whole field grid")
+                        double_sweep(tool, path)
+                    elif seeds > 0:
+                        # not enough seed for every plot: drag only as far as the seed lasts,
+                        # otherwise the empty finger keeps moving and drags the whole map around
+                        part = path[:max(2, int(len(path) * seeds / float(plots) * 0.9))]
+                        log("only ~%d wheat for %d plots - sowing just the first part of the grid" % (seeds, plots))
+                        drag_path([tool] + compress(part))
+                    else:
+                        log("no wheat left to sow - waiting for coins/harvest")
+                        close_popups()
+                        sleep(2)
+                        continue
+                    state["wheat"] = max(0, seeds - plots)
+                    save_state()
                     log("planting sweep done (%.1fs)" % (time.time() - t0))
                     progress()
                     wait_settle(2.5, "seed animation")
