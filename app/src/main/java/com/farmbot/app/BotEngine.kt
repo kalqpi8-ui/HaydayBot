@@ -37,6 +37,10 @@ class BotEngine(private val service: BotService) {
     /** Time of the last tap/swipe/pan; the diamond check only runs once animations have settled. */
     private var lastActionAt = 0L
     private var zoomOffChecks = 0
+    /** Set when Hay Day says the silo is full: harvesting is pointless until wheat is sold. */
+    private var siloFull = false
+    /** When the shop had no free crate, don't retry selling before this time. */
+    private var sellRetryAt = 0L
     private var menuFails = 0
     private var harvestsSinceSell = 0
     private var surveyText: String? = null
@@ -294,7 +298,18 @@ class BotEngine(private val service: BotService) {
         }
         localMisses = 0
 
-        if (scan.ripe.isNotEmpty()) {
+        if (siloFull && scan.ripe.isNotEmpty() && scan.empty.isEmpty()) {
+            if (sellEnabled && System.currentTimeMillis() >= sellRetryAt) {
+                status("Silo full - selling wheat first")
+                zoomOut(acc); switchGoal(Goal.SELL)
+                return true
+            }
+            val secs = ((sellRetryAt - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
+            status("Silo + shop full - waiting for buyers (${secs}s)")
+            sleep(4000)
+            return true
+        }
+        if (scan.ripe.isNotEmpty() && !siloFull) {
             status("Harvesting (${scan.ripe.size} ripe spots)")
             val target = LocalFarm.densestTarget(scan.ripe, w)
             lastActionAt = System.currentTimeMillis()
@@ -337,7 +352,22 @@ class BotEngine(private val service: BotService) {
             val swipeOk = acc.swipe(path)
             lastActionAt = System.currentTimeMillis()
             sleep(900)
-            val after = service.capture()?.let { LocalFarm.scan(it) }
+            val afterFrame = service.capture()
+            // A window right after harvesting is Hay Day's "Silo Full": close it (never "Upgrade now")
+            // and go sell wheat to make room.
+            if (afterFrame != null && !LocalShop.isShopOpen(afterFrame)) {
+                LocalFarm.findCloseButton(afterFrame)?.let { x ->
+                    TrainCollector.offer(service, afterFrame, "silo_full", force = true)
+                    acc.tap(x.x, x.y)
+                    sleep(800)
+                    siloFull = true
+                    DebugShots.log(service, "silo full after harvesting -> selling first")
+                    status("Silo full - selling wheat first")
+                    if (prefs.getBoolean(Prefs.SELL_ENABLED, true)) { zoomOut(acc); switchGoal(Goal.SELL) }
+                    return true // next turn starts from a fresh screenshot
+                }
+            }
+            val after = afterFrame?.let { LocalFarm.scan(it) }
             val worked = after != null && after.ripe.size <= scan.ripe.size / 2
             learn("sickle", worked, SICKLE_CANDIDATES)
             DebugShots.log(service, "harvest swipe ok=$swipeOk ripe ${scan.ripe.size} -> ${after?.ripe?.size} worked=$worked grab#${prefs.getInt("learn_sickle", 0)}")
@@ -410,7 +440,7 @@ class BotEngine(private val service: BotService) {
         TrainCollector.offer(service, frame, "shop", force = true)
 
         // About 10 extra wheat per harvest of this farm, so list one crate per harvest (at least 1).
-        val toList = harvestsSinceSell.coerceIn(1, 10)
+        val toList = if (siloFull) 10 else harvestsSinceSell.coerceIn(1, 10)
         var listed = 0
         var advertised = false
         status("Selling: up to $toList crate(s)")
@@ -466,6 +496,13 @@ class BotEngine(private val service: BotService) {
         // Close the shop and go back to farming.
         service.capture()?.let { f -> if (LocalShop.isShopOpen(f)) { tapAt(LocalShop.SHOP_CLOSE, f); sleep(1000) } }
         status("Sold $listed crate(s)")
+        if (listed > 0) {
+            siloFull = false
+            sellRetryAt = 0L
+        } else if (siloFull) {
+            sellRetryAt = System.currentTimeMillis() + 120_000 // shop full: check again in 2 min
+            DebugShots.log(service, "silo full but no free crate in the shop; retrying in 2 min")
+        }
         harvestedSinceSell = false
         harvestsSinceSell = 0
         switchGoal(Goal.FARM)
