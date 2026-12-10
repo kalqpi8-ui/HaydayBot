@@ -44,6 +44,8 @@ class VisionClient(private val apiKey: String, private val model: String) {
     companion object {
         private const val SEND_WIDTH = 1024
         private const val GRID = 64
+        // رابط LLMsRelay
+        private const val BASE_URL = "https://api.llmsrelay.com/v1/messages"
     }
 
     fun decide(frame: Bitmap, goal: Goal, settings: BotSettings, history: List<String>, survey: String? = null): Decision {
@@ -82,12 +84,13 @@ class VisionClient(private val apiKey: String, private val model: String) {
                     .put(JSONObject().put("type", "text").put("text", userText)))
             ))
 
-        val conn = (URL("https://openrouter.ai/api/v1/messages").openConnection() as HttpURLConnection).apply {
+        val conn = (URL(BASE_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 15_000
+            connectTimeout = 20_000
             readTimeout = 60_000
             doOutput = true
             setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("x-api-key", apiKey)
             setRequestProperty("anthropic-version", "2023-06-01")
             setRequestProperty("content-type", "application/json")
         }
@@ -96,7 +99,7 @@ class VisionClient(private val apiKey: String, private val model: String) {
         val response = (if (code in 200..299) conn.inputStream else conn.errorStream)
             ?.bufferedReader()?.use { it.readText() } ?: ""
         conn.disconnect()
-        if (code !in 200..299) throw IOException("OpenRouter error $code: ${response.take(300)}")
+        if (code !in 200..299) throw IOException("Relay error $code: ${response.take(300)}")
 
         val content = JSONObject(response).getJSONArray("content")
         val text = buildString {
@@ -121,9 +124,10 @@ class VisionClient(private val apiKey: String, private val model: String) {
                 .put(JSONObject().put("type", "image").put("source", JSONObject()
                     .put("type", "base64").put("media_type", "image/jpeg").put("data", b64)))
                 .put(JSONObject().put("type", "text").put("text", prompt)))))
-        val conn = (URL("https://openrouter.ai/api/v1/messages").openConnection() as HttpURLConnection).apply {
+        val conn = (URL(BASE_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; connectTimeout = 15_000; readTimeout = 40_000; doOutput = true
             setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("x-api-key", apiKey)
             setRequestProperty("anthropic-version", "2023-06-01")
             setRequestProperty("content-type", "application/json")
         }
@@ -159,9 +163,10 @@ class VisionClient(private val apiKey: String, private val model: String) {
                 .put(JSONObject().put("type", "image").put("source", JSONObject()
                     .put("type", "base64").put("media_type", "image/jpeg").put("data", b64)))
                 .put(JSONObject().put("type", "text").put("text", prompt)))))
-        val conn = (URL("https://openrouter.ai/api/v1/messages").openConnection() as HttpURLConnection).apply {
+        val conn = (URL(BASE_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; connectTimeout = 15_000; readTimeout = 120_000; doOutput = true
             setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("x-api-key", apiKey)
             setRequestProperty("anthropic-version", "2023-06-01")
             setRequestProperty("content-type", "application/json")
         }
@@ -189,9 +194,10 @@ class VisionClient(private val apiKey: String, private val model: String) {
                     .put(JSONObject().put("type", "text").put("text",
                         "This is a crop from the game Hay Day showing an item count. Reply with only the number, digits only.")))
             ))
-        val conn = (URL("https://openrouter.ai/api/v1/messages").openConnection() as HttpURLConnection).apply {
+        val conn = (URL(BASE_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; connectTimeout = 15_000; readTimeout = 30_000; doOutput = true
             setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("x-api-key", apiKey)
             setRequestProperty("anthropic-version", "2023-06-01")
             setRequestProperty("content-type", "application/json")
         }
@@ -299,7 +305,6 @@ class VisionClient(private val apiKey: String, private val model: String) {
         - Close any open window with its red X first.
         - Harvest: tap ONE field with ripe ${st.crop}. Swipe starting ON the sickle over every ripe field.
         - Plant: tap ONE empty field. Swipe starting ON the ${st.crop} seed over every empty field.
-        - IF THE SEED MENU OR SICKLE MENU IS OPEN: You MUST use the "swipe" action, not a tap. Start the swipe at the tool icon, end at the fields.
         - Set goal_done true when everything is growing.
 
         GOAL: SELL
