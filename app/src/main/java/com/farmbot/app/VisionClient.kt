@@ -39,11 +39,9 @@ data class Decision(
     val imageHeight: Int,
 )
 
-/** Sends a screenshot to the Gemini API and parses its JSON plan. */
 class VisionClient(private val apiKey: String, modelIn: String) {
 
-    // تحديث النموذج إلى أحدث إصدار متاح في 2026
-    private val model: String = if (modelIn.startsWith("gemini", ignoreCase = true)) modelIn else "gemini-2.5-flash"
+    private val model: String = "meta-llama/llama-3.2-11b-vision-instruct:free"
 
     companion object {
         private const val SEND_WIDTH = 1024
@@ -75,14 +73,13 @@ class VisionClient(private val apiKey: String, modelIn: String) {
             What should happen next? Reply with JSON only.
         """.trimIndent()
 
-        val reply = callGemini(
+        val reply = callOpenRouter(
             prompt = userText,
             imageBase64 = b64,
             mimeType = "image/jpeg",
             maxTokens = 1024,
-            enforceJson = true,
             systemInstruction = systemPrompt(w, h, settings)
-        ) ?: throw IOException("Gemini returned no candidates")
+        ) ?: throw IOException("OpenRouter returned no response")
 
         return parse(reply, w, h)
     }
@@ -97,7 +94,7 @@ class VisionClient(private val apiKey: String, modelIn: String) {
             "Find $what. Reply with ONLY JSON {\"x\":..,\"y\":..} giving its centre in pixels, or {\"x\":-1,\"y\":-1} if it is not visible."
 
         val reply = try {
-            callGemini(prompt, b64, "image/jpeg", 100, enforceJson = true)
+            callOpenRouter(prompt, b64, "image/jpeg", 100, null)
         } catch (e: Exception) {
             return null
         } ?: return null
@@ -118,18 +115,15 @@ class VisionClient(private val apiKey: String, modelIn: String) {
         val prompt = """
             Hay Day screenshot, $w x $h pixels, faint grid every $GRID px labelled with coordinates.
             Draw a tight bounding box around EVERY visible instance of these objects (use exactly these labels):
-            field_ripe (one field plot with tall golden wheat), field_growing (plot with green sprouts),
-            field_empty (bare brown ploughed plot), sickle, seed_wheat, seed_corn, seed_carrot, seed_soybean,
-            seed_sugarcane, seed_other, plus_button (round yellow/orange button with a white +),
-            speedup_button (lightning bolt button), diamond_button (any button showing a diamond price),
-            close_x (red round X), shop_stall (roadside shop on the farm), crate_empty, crate_listed, crate_sold,
-            price_min_button, advertise_button, put_on_sale_button, popup_window, silo, barn, truck.
-            Each field plot gets its own box. Skip objects that are mostly hidden.
+            field_ripe, field_growing, field_empty, sickle, seed_wheat, seed_corn, seed_carrot, seed_soybean,
+            seed_sugarcane, seed_other, plus_button, speedup_button, diamond_button, close_x, shop_stall,
+            crate_empty, crate_listed, crate_sold, price_min_button, advertise_button, put_on_sale_button,
+            popup_window, silo, barn, truck.
             Reply with ONLY JSON: {"objects":[{"label":"field_ripe","x1":0,"y1":0,"x2":0,"y2":0}]}
         """.trimIndent()
 
         val reply = try {
-            callGemini(prompt, b64, "image/jpeg", 4096, enforceJson = true)
+            callOpenRouter(prompt, b64, "image/jpeg", 4096, null)
         } catch (e: Exception) {
             return null
         } ?: return null
@@ -146,7 +140,7 @@ class VisionClient(private val apiKey: String, modelIn: String) {
         val prompt = "This is a crop from the game Hay Day showing an item count. Reply with only the number, digits only."
 
         val reply = try {
-            callGemini(prompt, b64, "image/png", 20, enforceJson = false)
+            callOpenRouter(prompt, b64, "image/png", 20, null)
         } catch (e: Exception) {
             return null
         } ?: return null
@@ -154,52 +148,39 @@ class VisionClient(private val apiKey: String, modelIn: String) {
         return Regex("\\d+").find(reply)?.value?.toIntOrNull()
     }
 
-    private fun callGemini(
+    private fun callOpenRouter(
         prompt: String,
         imageBase64: String?,
         mimeType: String,
         maxTokens: Int,
-        enforceJson: Boolean,
         systemInstruction: String? = null,
     ): String? {
-        val parts = JSONArray()
-        if (imageBase64 != null) {
-            parts.put(JSONObject().put("inlineData", JSONObject()
-                .put("mimeType", mimeType)
-                .put("data", imageBase64)))
+        val messages = JSONArray()
+        if (systemInstruction != null) {
+            messages.put(JSONObject().put("role", "system").put("content", systemInstruction))
         }
-        parts.put(JSONObject().put("text", prompt))
 
-        val genConfig = JSONObject()
-            .put("maxOutputTokens", maxTokens)
-            .put("temperature", 0.1)
-        if (enforceJson) genConfig.put("responseMimeType", "application/json")
+        val userContent = JSONArray()
+        if (imageBase64 != null) {
+            userContent.put(JSONObject().put("type", "image_url").put("image_url",
+                JSONObject().put("url", "data:$mimeType;base64,$imageBase64")))
+        }
+        userContent.put(JSONObject().put("type", "text").put("text", prompt))
+        messages.put(JSONObject().put("role", "user").put("content", userContent))
 
         val body = JSONObject()
-            .put("contents", JSONArray().put(JSONObject()
-                .put("role", "user")
-                .put("parts", parts)))
-            .put("generationConfig", genConfig)
+            .put("model", model)
+            .put("max_tokens", maxTokens)
+            .put("messages", messages)
 
-        if (systemInstruction != null) {
-            body.put("systemInstruction", JSONObject()
-                .put("parts", JSONArray().put(JSONObject().put("text", systemInstruction))))
-        }
-
-        // دعم المفاتيح الجديدة (AQ.) والمفاتيح القديمة (AIzaSy)
-        val isBearer = apiKey.startsWith("AQ.") || apiKey.startsWith("ya29.")
-        val urlStr = if (isBearer) 
-            "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
-        else 
-            "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
-        
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        val url = URL("https://openrouter.ai/api/v1/chat/completions")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20_000
             readTimeout = 120_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
-            if (isBearer) setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("Authorization", "Bearer $apiKey")
         }
 
         try {
@@ -207,19 +188,12 @@ class VisionClient(private val apiKey: String, modelIn: String) {
             val code = conn.responseCode
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use { it.readText() } ?: ""
-            if (code !in 200..299) throw IOException("Gemini API error $code: ${text.take(400)}")
+            if (code !in 200..299) throw IOException("OpenRouter error $code: ${text.take(400)}")
 
             val json = JSONObject(text)
-            val candidates = json.optJSONArray("candidates") ?: return null
-            if (candidates.length() == 0) return null
-            val partsArr = candidates.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: return null
-
-            val sb = StringBuilder()
-            for (i in 0 until partsArr.length()) {
-                val p = partsArr.getJSONObject(i)
-                if (p.has("text")) sb.append(p.optString("text", ""))
-            }
-            return sb.toString()
+            val choices = json.optJSONArray("choices") ?: return null
+            if (choices.length() == 0) return null
+            return choices.getJSONObject(0).optJSONObject("message")?.optString("content")
         } finally {
             conn.disconnect()
         }
@@ -314,38 +288,24 @@ class VisionClient(private val apiKey: String, modelIn: String) {
         - ripe_fields: the centre of every field with ripe ${st.crop} (tall golden-yellow stalks, ready to cut).
         - empty_fields: the centre of every empty field (bare brown soil).
         - growing_count: how many fields still have green, unripe crops.
-        - fields_hidden: true if some fields are cut off at a screen edge or hidden behind buildings/menus. If so, you may return a zoom_out action, or a swipe on open grass to bring them into view; otherwise no actions.
-        - Close any pop-up first (that tap is allowed).
+        - fields_hidden: true if some fields are cut off at a screen edge or hidden behind buildings/menus.
+        - Close any pop-up first.
 
         GOAL: FARM
-        - If the roadside shop, a sale screen or any other window is open, close it with its red X first.
-        - The user message lists the fields the survey found. Use that list so EVERY ripe field is harvested and EVERY empty field is planted, in as few swipes as possible.
-        - Harvest: tap ONE field with ripe ${st.crop} (golden-yellow). A sickle icon appears next to it. Next turn, swipe starting ON the sickle and passing over the centre of every ripe field.
-        - Plant: tap ONE empty field (bare brown soil). A seed menu appears next to it. Next turn, swipe starting ON the ${st.crop} seed and passing over the centre of every empty field.
-        - Growing crops show small green sprouts; leave them alone.
-        - If fields are cut off at the screen edge or look large, return a zoom_out action.
-        - If the silo or barn is full message appears, close it and set goal_done true.
-        - Set goal_done true when there is nothing ripe to harvest and no empty field to plant (everything is growing). Then also set next_check_seconds to the seconds until the crops are ready (wheat 120, corn 300, carrot 600, soybean 1200, sugarcane 1800; unsure: 60).
+        - Close any open window with its red X first.
+        - Harvest: tap ONE field with ripe ${st.crop}. Swipe starting ON the sickle over every ripe field.
+        - Plant: tap ONE empty field. Swipe starting ON the ${st.crop} seed over every empty field.
+        - Set goal_done true when everything is growing.
 
-        GOAL: SELL (roadside shop)
-        - The roadside shop is the wooden market stall with crates beside the road at the front of the farm. If it isn't visible, zoom_out or swipe the grass to find it, then tap the stall to open it.
-        - In the shop: a crate showing coins is SOLD - tap it to collect the coins (free). An empty crate - tap it to open the sale screen.
-        - In the sale screen: pick ${st.crop} from the item list (switch to the silo/crops tab if needed). Set the quantity with + / - (up to the maximum for the crate) but leave at least ${st.keepInSilo} ${st.crop} in storage; the screen shows how many you have. Then tap the PRICE "-" button until the price shows ${st.sellPrice} (use one tap action with "repeat"; the price cannot go below the minimum). Leave "Advertise" unchecked. Then tap "Put on sale".
-        - Repeat for further empty crates.
-        - Before setting goal_done, close every open window (Edit Sale, sale screen) AND the shop itself with their red X, until the plain farm is visible again. Only then set goal_done true.
-        - Set goal_done true (after closing everything) when: no empty crates remain, or you have ${st.keepInSilo} or fewer ${st.crop}, or the sale screen offers no ${st.crop}.
+        GOAL: SELL
+        - Open the roadside shop. Tap sold crates to collect coins. Tap empty crates.
+        - Pick ${st.crop}, leave at least ${st.keepInSilo}, set price to ${st.sellPrice}, tap "Put on sale".
+        - Close everything and set goal_done true.
 
         Always:
-        - NEVER spend diamonds, buy anything, open the paid shop, watch ads, use "speed up", buy crates/slots, or confirm any purchase. If a dialog asks for diamonds or real money, close it.
-        - Pop-ups (level up, rewards, news, offers, visitors): close them with X, OK, Continue or Collect.
-        - Ignore the small green "FarmBot" box at the bottom-left; it is the bot's own control.
-        - A menu only appears after a tap, so when the next step depends on what opens, return just that tap; you get a new screenshot next turn.
-        - Swipe points go in order: the start point first (sickle or seed), then each field centre in a sensible path, row by row. At most 40 points.
-        - If the screen is not Hay Day, or is loading, return no actions and next_check_seconds 10.
-        - After actions, next_check_seconds should be 2.
-        - ripe_fields, empty_fields, growing_count and fields_hidden are only needed for SURVEY; use [] / 0 / false otherwise.
-
-        Reply with ONLY this JSON, no other text:
-        {"screen":"farm|sickle_menu|seed_menu|shop|sale_screen|popup|loading|not_hayday|unknown","actions":[{"type":"tap","x":0,"y":0,"repeat":1},{"type":"swipe","points":[[0,0],[0,0]]},{"type":"zoom_out"}],"goal_done":false,"ripe_fields":[[0,0]],"empty_fields":[[0,0]],"growing_count":0,"fields_hidden":false,"next_check_seconds":0,"note":"one short sentence: what you see and what you did"}
+        - NEVER spend diamonds, buy anything, or confirm purchases.
+        - Pop-ups: close them with X, OK, Continue or Collect.
+        - Reply with ONLY this JSON:
+        {"screen":"farm|sickle_menu|seed_menu|shop|sale_screen|popup|loading|not_hayday|unknown","actions":[{"type":"tap","x":0,"y":0,"repeat":1},{"type":"swipe","points":[[0,0],[0,0]]},{"type":"zoom_out"}],"goal_done":false,"ripe_fields":[[0,0]],"empty_fields":[[0,0]],"growing_count":0,"fields_hidden":false,"next_check_seconds":0,"note":"one short sentence"}
     """.trimIndent()
 }
