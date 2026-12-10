@@ -41,7 +41,7 @@ data class Decision(
 
 class VisionClient(private val apiKey: String, modelIn: String) {
 
-    private val model: String = "google/gemini-2.0-flash-exp:free"
+    private val model: String = "qwen/qwen2-vl-72b-instruct:free"
 
     companion object {
         private const val SEND_WIDTH = 1024
