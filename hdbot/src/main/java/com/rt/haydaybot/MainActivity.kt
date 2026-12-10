@@ -2,7 +2,12 @@ package com.rt.haydaybot
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import java.io.File
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.chaquo.python.Python
@@ -36,6 +41,30 @@ class MainActivity : Activity() {
             }
             if (url != null) runOnUiThread { web.loadUrl(url) }
         }
+    }
+
+    private var askedOverlay = false
+
+    override fun onResume() {
+        super.onResume()
+        // the panel covers the game: the bot waits while it is on screen
+        runCatching { File(Bridge.home(this).also { it.mkdirs() }, "pause_panel.flag").writeText("panel") }
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            if (!askedOverlay) {
+                askedOverlay = true      // once: Android's own screen where the user allows the floating button
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                }
+            }
+        } else {
+            val i = Intent(this, OverlayService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+        }
+    }
+
+    override fun onPause() {
+        runCatching { File(Bridge.home(this), "pause_panel.flag").delete() }
+        super.onPause()
     }
 
     override fun onBackPressed() {

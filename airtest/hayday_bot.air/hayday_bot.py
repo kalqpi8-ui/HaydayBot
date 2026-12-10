@@ -11,7 +11,7 @@ Loop:  zoom out -> harvest all ripe wheat -> replant every empty field
           or the silo is full.  Never taps diamond / speed-up / "+" buttons.
 """
 __author__ = "FarmBot"
-VERSION = "5.29"
+VERSION = "5.30"
 
 import os, sys, time, json, random, faulthandler
 if sys.stdout is None or sys.stderr is None:       # started with pythonw (no window): write output to a file
@@ -2975,6 +2975,32 @@ def path_state(scr, path):
 _instance_lock = None
 
 
+_paused = {"on": False}
+
+
+def user_pause():
+    """Android app only: while the floating menu or the app's own screen is open the game is covered,
+    so the bot waits (no taps, no screenshots) and carries on when it is closed."""
+    if not ANDROID_HOME:
+        return False
+    now = time.time()
+    on = False
+    for name in ("pause_menu.flag", "pause_panel.flag"):
+        try:
+            if now - os.path.getmtime(os.path.join(PARENT, name)) < 600:    # a forgotten flag expires
+                on = True
+        except OSError:
+            pass
+    if on != _paused["on"]:
+        _paused["on"] = on
+        log("paused - the bot menu / app screen is open" if on else "menu closed - carrying on")
+    if on:
+        HEART["t"] = time.time()
+        progress()
+        time.sleep(0.5)
+    return on
+
+
 def single_instance():
     """Only ONE bot may drive the emulator. Two bots (e.g. the .exe and the .py one, or two folders)
     kill each other's touch engine over and over. A second bot waits here until the first one stops."""
@@ -3034,6 +3060,8 @@ def main():
         if os.path.exists(os.path.join(PARENT, "stop.flag")):
             log("stop flag seen - exiting")
             os._exit(0)
+        if user_pause():
+            continue
         load_settings()
         faulthandler.cancel_dump_traceback_later()
         faulthandler.dump_traceback_later(120, repeat=False, file=hang_file)

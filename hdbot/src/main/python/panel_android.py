@@ -220,6 +220,22 @@ class H(BaseHTTPRequestHandler):
         self._send(404, {"error": "not found"})
 
 
+def status_line():
+    """One short line for the floating menu: Running/Stopped + what the bot said last."""
+    run = bot_running()
+    last = ""
+    for line in reversed(tail(LOG, 12)):
+        if "] " in line:
+            last = line.split("] ", 1)[1].strip()
+            break
+    head = "Running" if run else ("Starting..." if state["want"] else "Stopped")
+    return head + ("  -  " + last[:70] if last and (run or state["want"]) else "")
+
+
+def is_running():
+    return bool(bot_running() or state["want"])
+
+
 def start(home):
     """Called once from the app's main screen. Returns the URL the WebView should show."""
     global BASE, RES, LOG, FLAG, SETTINGS, STATUS
