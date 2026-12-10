@@ -39,9 +39,7 @@ data class Decision(
     val imageHeight: Int,
 )
 
-class VisionClient(private val apiKey: String, modelIn: String) {
-
-    private val model: String = "meta-llama/llama-3.2-90b-vision-instruct:free"
+class VisionClient(private val apiKey: String, private val model: String) {
 
     companion object {
         private const val SEND_WIDTH = 1024
@@ -73,15 +71,41 @@ class VisionClient(private val apiKey: String, modelIn: String) {
             What should happen next? Reply with JSON only.
         """.trimIndent()
 
-        val reply = callOpenRouter(
-            prompt = userText,
-            imageBase64 = b64,
-            mimeType = "image/jpeg",
-            maxTokens = 1024,
-            systemInstruction = systemPrompt(w, h, settings)
-        ) ?: throw IOException("OpenRouter returned no response")
+        val body = JSONObject()
+            .put("model", model)
+            .put("max_tokens", 1024)
+            .put("system", systemPrompt(w, h, settings))
+            .put("messages", JSONArray().put(
+                JSONObject().put("role", "user").put("content", JSONArray()
+                    .put(JSONObject().put("type", "image").put("source", JSONObject()
+                        .put("type", "base64").put("media_type", "image/jpeg").put("data", b64)))
+                    .put(JSONObject().put("type", "text").put("text", userText)))
+            ))
 
-        return parse(reply, w, h)
+        val conn = (URL("https://openrouter.ai/api/v1/messages").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15_000
+            readTimeout = 60_000
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("anthropic-version", "2023-06-01")
+            setRequestProperty("content-type", "application/json")
+        }
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        val code = conn.responseCode
+        val response = (if (code in 200..299) conn.inputStream else conn.errorStream)
+            ?.bufferedReader()?.use { it.readText() } ?: ""
+        conn.disconnect()
+        if (code !in 200..299) throw IOException("OpenRouter error $code: ${response.take(300)}")
+
+        val content = JSONObject(response).getJSONArray("content")
+        val text = buildString {
+            for (i in 0 until content.length()) {
+                val part = content.getJSONObject(i)
+                if (part.optString("type") == "text") append(part.optString("text"))
+            }
+        }
+        return parse(text, w, h)
     }
 
     fun locate(frame: Bitmap, what: String): PointF? {
@@ -92,13 +116,22 @@ class VisionClient(private val apiKey: String, modelIn: String) {
         val b64 = Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP)
         val prompt = "Hay Day screenshot, $w x $h pixels, faint grid every $GRID px labelled with coordinates. " +
             "Find $what. Reply with ONLY JSON {\"x\":..,\"y\":..} giving its centre in pixels, or {\"x\":-1,\"y\":-1} if it is not visible."
-
-        val reply = try {
-            callOpenRouter(prompt, b64, "image/jpeg", 100, null)
-        } catch (e: Exception) {
-            return null
-        } ?: return null
-
+        val body = JSONObject().put("model", model).put("max_tokens", 60).put("messages", JSONArray().put(
+            JSONObject().put("role", "user").put("content", JSONArray()
+                .put(JSONObject().put("type", "image").put("source", JSONObject()
+                    .put("type", "base64").put("media_type", "image/jpeg").put("data", b64)))
+                .put(JSONObject().put("type", "text").put("text", prompt)))))
+        val conn = (URL("https://openrouter.ai/api/v1/messages").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; connectTimeout = 15_000; readTimeout = 40_000; doOutput = true
+            setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("anthropic-version", "2023-06-01")
+            setRequestProperty("content-type", "application/json")
+        }
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        if (conn.responseCode !in 200..299) { conn.disconnect(); return null }
+        val text = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val reply = JSONObject(text).getJSONArray("content").optJSONObject(0)?.optString("text") ?: return null
         val a = reply.indexOf('{'); val b = reply.lastIndexOf('}')
         if (a < 0 || b <= a) return null
         val j = JSONObject(reply.substring(a, b + 1))
@@ -121,13 +154,22 @@ class VisionClient(private val apiKey: String, modelIn: String) {
             popup_window, silo, barn, truck.
             Reply with ONLY JSON: {"objects":[{"label":"field_ripe","x1":0,"y1":0,"x2":0,"y2":0}]}
         """.trimIndent()
-
-        val reply = try {
-            callOpenRouter(prompt, b64, "image/jpeg", 4096, null)
-        } catch (e: Exception) {
-            return null
-        } ?: return null
-
+        val body = JSONObject().put("model", model).put("max_tokens", 4096).put("messages", JSONArray().put(
+            JSONObject().put("role", "user").put("content", JSONArray()
+                .put(JSONObject().put("type", "image").put("source", JSONObject()
+                    .put("type", "base64").put("media_type", "image/jpeg").put("data", b64)))
+                .put(JSONObject().put("type", "text").put("text", prompt)))))
+        val conn = (URL("https://openrouter.ai/api/v1/messages").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; connectTimeout = 15_000; readTimeout = 120_000; doOutput = true
+            setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("anthropic-version", "2023-06-01")
+            setRequestProperty("content-type", "application/json")
+        }
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        if (conn.responseCode !in 200..299) { conn.disconnect(); return null }
+        val text = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val reply = JSONObject(text).getJSONArray("content").optJSONObject(0)?.optString("text") ?: return null
         val a = reply.indexOf('{'); val b = reply.lastIndexOf('}')
         if (a < 0 || b <= a) return null
         return runCatching { JSONObject(reply.substring(a, b + 1)).getJSONArray("objects") }.getOrNull()
@@ -137,66 +179,28 @@ class VisionClient(private val apiKey: String, modelIn: String) {
         val big = Bitmap.createScaledBitmap(crop, crop.width * 3, crop.height * 3, true)
         val png = ByteArrayOutputStream().also { big.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val b64 = Base64.encodeToString(png.toByteArray(), Base64.NO_WRAP)
-        val prompt = "This is a crop from the game Hay Day showing an item count. Reply with only the number, digits only."
-
-        val reply = try {
-            callOpenRouter(prompt, b64, "image/png", 20, null)
-        } catch (e: Exception) {
-            return null
-        } ?: return null
-
-        return Regex("\\d+").find(reply)?.value?.toIntOrNull()
-    }
-
-    private fun callOpenRouter(
-        prompt: String,
-        imageBase64: String?,
-        mimeType: String,
-        maxTokens: Int,
-        systemInstruction: String? = null,
-    ): String? {
-        val messages = JSONArray()
-        if (systemInstruction != null) {
-            messages.put(JSONObject().put("role", "system").put("content", systemInstruction))
-        }
-
-        val userContent = JSONArray()
-        if (imageBase64 != null) {
-            userContent.put(JSONObject().put("type", "image_url").put("image_url",
-                JSONObject().put("url", "data:$mimeType;base64,$imageBase64")))
-        }
-        userContent.put(JSONObject().put("type", "text").put("text", prompt))
-        messages.put(JSONObject().put("role", "user").put("content", userContent))
-
         val body = JSONObject()
             .put("model", model)
-            .put("max_tokens", maxTokens)
-            .put("messages", messages)
-
-        val url = URL("https://openrouter.ai/api/v1/chat/completions")
-        val conn = (url.openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 20_000
-            readTimeout = 120_000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json")
+            .put("max_tokens", 10)
+            .put("messages", JSONArray().put(
+                JSONObject().put("role", "user").put("content", JSONArray()
+                    .put(JSONObject().put("type", "image").put("source", JSONObject()
+                        .put("type", "base64").put("media_type", "image/png").put("data", b64)))
+                    .put(JSONObject().put("type", "text").put("text",
+                        "This is a crop from the game Hay Day showing an item count. Reply with only the number, digits only.")))
+            ))
+        val conn = (URL("https://openrouter.ai/api/v1/messages").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; connectTimeout = 15_000; readTimeout = 30_000; doOutput = true
             setRequestProperty("Authorization", "Bearer $apiKey")
+            setRequestProperty("anthropic-version", "2023-06-01")
+            setRequestProperty("content-type", "application/json")
         }
-
-        try {
-            conn.outputStream.use { it.write(body.toString().toByteArray()) }
-            val code = conn.responseCode
-            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
-                ?.bufferedReader()?.use { it.readText() } ?: ""
-            if (code !in 200..299) throw IOException("OpenRouter error $code: ${text.take(400)}")
-
-            val json = JSONObject(text)
-            val choices = json.optJSONArray("choices") ?: return null
-            if (choices.length() == 0) return null
-            return choices.getJSONObject(0).optJSONObject("message")?.optString("content")
-        } finally {
-            conn.disconnect()
-        }
+        conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        if (conn.responseCode !in 200..299) { conn.disconnect(); return null }
+        val text = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val reply = JSONObject(text).getJSONArray("content").optJSONObject(0)?.optString("text") ?: return null
+        return Regex("\\d+").find(reply)?.value?.toIntOrNull()
     }
 
     private fun parse(text: String, w: Int, h: Int): Decision {
