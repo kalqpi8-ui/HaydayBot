@@ -35,7 +35,8 @@ import kotlin.math.abs
  * The floating bot button shown over the game. A tap opens a small menu (status, Start, Stop,
  * open the full panel). While the menu is open the bot waits, because the menu covers the game.
  * The windows are NOT marked secure: on Android 9 a visible secure window makes every screenshot
- * fail, and the bot lives on screenshots. The button sits where the bot never looks or taps.
+ * fail, and the bot lives on screenshots. The button is docked: only a thin strip shows at the left
+ * edge; a tap (or mouse hover) slides it out, a second tap opens the menu, then it tucks back in.
  */
 class OverlayService : Service() {
     private lateinit var wm: WindowManager
@@ -84,42 +85,71 @@ class OverlayService : Service() {
 
     private fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, resources.displayMetrics).toInt()
 
+    private var expanded = false
+    private var btnSize = 0
+    private val collapseLater = Runnable { if (menu == null) setExpanded(false) }
+
+    /** Docked: only a thin, half-transparent strip of the icon shows at the left edge. Expanded: the whole icon. */
+    private fun setExpanded(on: Boolean) {
+        val v = button ?: return
+        expanded = on
+        bp.x = if (on) dp(4f) else -(btnSize * 0.64f).toInt()
+        v.alpha = if (on) 1f else 0.6f
+        runCatching { wm.updateViewLayout(v, bp) }
+        ui.removeCallbacks(collapseLater)
+        if (on) ui.postDelayed(collapseLater, 4000)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun addButton() {
         val dm = resources.displayMetrics
         val shortSide = minOf(dm.widthPixels, dm.heightPixels)
         val size = (shortSide * 0.09f).toInt().coerceAtLeast(40)
+        btnSize = size
         val v = ImageView(this)
         v.setImageResource(R.drawable.ic_bot)
         v.contentDescription = "HayDay Bot RT menu"
         bp = WindowManager.LayoutParams(
             size, size, overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,          // lets the docked icon hang off the left edge
             PixelFormat.TRANSLUCENT
         )
         bp.gravity = Gravity.TOP or Gravity.START
-        bp.x = (dm.widthPixels * 0.012f).toInt()         // left edge, in the gap between the game's own buttons
-        bp.y = (dm.heightPixels * 0.57f).toInt()
-        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
+        bp.y = (dm.heightPixels * 0.57f).toInt()         // left edge, in the gap between the game's own buttons
+        var downY = 0f; var downX = 0f; var startY = 0; var moved = false
         v.setOnTouchListener { _, e ->
             when (e.action) {
-                MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; startX = bp.x; startY = bp.y; moved = false }
+                MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; startY = bp.y; moved = false }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - downX; val dy = e.rawY - downY
-                    if (abs(dx) > dp(6f) || abs(dy) > dp(6f)) moved = true
-                    if (moved) {
-                        bp.x = (startX + dx).toInt().coerceIn(0, dm.widthPixels - size)
+                    val dy = e.rawY - downY
+                    if (abs(dy) > dp(6f) || abs(e.rawX - downX) > dp(6f)) moved = true
+                    if (moved) {                         // the button stays on the left edge; a drag only slides it up or down
                         bp.y = (startY + dy).toInt().coerceIn(0, dm.heightPixels - size)
                         runCatching { wm.updateViewLayout(v, bp) }
                         if (menu != null) hideMenu()
                     }
                 }
-                MotionEvent.ACTION_UP -> if (!moved) { if (menu == null) showMenu() else hideMenu() }
+                MotionEvent.ACTION_UP -> if (!moved) {
+                    when {
+                        menu != null -> hideMenu()
+                        !expanded -> setExpanded(true)   // first tap: slide out
+                        else -> showMenu()               // second tap: open the menu
+                    }
+                }
             }
             true
         }
+        v.setOnHoverListener { _, e ->                   // with a real mouse pointer: slide out on hover
+            when (e.action) {
+                MotionEvent.ACTION_HOVER_ENTER -> if (!expanded) setExpanded(true)
+                MotionEvent.ACTION_HOVER_EXIT -> if (menu == null) { ui.removeCallbacks(collapseLater); ui.postDelayed(collapseLater, 1200) }
+            }
+            false
+        }
         wm.addView(v, bp)
         button = v
+        setExpanded(false)
     }
 
     private fun pill(color: Int, radius: Float, stroke: Int = 0): GradientDrawable {
@@ -144,6 +174,7 @@ class OverlayService : Service() {
 
     private fun showMenu() {
         runCatching { pauseFlag.writeText("menu") }       // the bot waits while the menu covers the game
+        ui.removeCallbacks(collapseLater)                 // stay out while the menu is open
         val dm = resources.displayMetrics
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
@@ -227,6 +258,8 @@ class OverlayService : Service() {
         menu = null
         status = null
         pauseFlag.delete()
+        ui.removeCallbacks(collapseLater)
+        ui.postDelayed(collapseLater, 1500)               // tuck back into the edge
     }
 
     private fun note(): Notification {
