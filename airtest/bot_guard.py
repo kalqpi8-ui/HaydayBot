@@ -34,7 +34,7 @@ while not os.path.exists(FLAG):
     if os.path.exists(FLAG):
         break
     fails = fails + 1 if time.time() - t0 < 60 else 0
-    wait = min(60, 5 * (fails + 1))
+    wait = 3 if p.returncode == 5 else min(60, 5 * (fails + 1))   # 5 = planned fresh restart
     log("bot stopped (exit code %s) - restarting in %d s" % (p.returncode, wait))
     time.sleep(wait)
 log("guard stopped (stop_bot.bat)")

@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>HayDay Bot — Settings</title>
+<style>
+  :root{
+    --wheat:#f6c141;--wheat-dk:#e0a81c;--grass:#7cb342;--grass-dk:#558b2f;
+    --sky:#56b4e9;--wood:#8d5524;--wood-dk:#5d3a18;--cream:#fffdf5;
+    --ink:#3a2e1a;--card:#fff;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Segoe UI",system-ui,sans-serif;color:var(--ink);
+    background:linear-gradient(160deg,#9fd65a 0%,#7cb342 40%,#5aa0d8 100%);
+    min-height:100vh;padding:20px 14px 60px}
+  .wrap{max-width:560px;margin:0 auto}
+  .head{text-align:center;color:#fff;margin-bottom:16px;text-shadow:0 2px 0 rgba(0,0,0,.25);position:relative}
+  .head h1{font-size:28px;letter-spacing:.5px}
+  .head h1 span{color:var(--wheat)}
+  .head p{opacity:.95;font-size:14px;margin-top:4px}
+  .dev{display:inline-block;margin-top:8px;background:rgba(0,0,0,.22);color:#ffe9a8;
+    font-size:12px;font-weight:700;padding:4px 12px;border-radius:20px;letter-spacing:1px}
+  .lang{position:absolute;top:0;right:0;display:flex;gap:4px}
+  .lang button{border:none;cursor:pointer;font-weight:700;font-size:12px;padding:6px 10px;
+    border-radius:10px;background:rgba(255,255,255,.3);color:#fff}
+  .lang button.on{background:var(--wheat);color:var(--wood-dk)}
+  .card{background:var(--card);border-radius:20px;padding:18px 18px 6px;margin-bottom:16px;
+    box-shadow:0 8px 24px rgba(0,0,0,.18);border:3px solid #fff}
+  .card h2{font-size:16px;margin:-30px 0 14px;display:inline-block;background:var(--wood);
+    color:#fff;padding:7px 16px;border-radius:14px;box-shadow:0 4px 0 var(--wood-dk)}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:12px;
+    padding:12px 4px;border-bottom:1px dashed #eadfc4}
+  .row:last-child{border-bottom:none}
+  .lab{flex:1}
+  .lab b{display:block;font-size:15px}
+  .lab small{color:#8a7a56;font-size:12px}
+  .val{min-width:60px;text-align:center;font-weight:700;font-size:18px;color:var(--wood-dk);
+    background:var(--wheat);border-radius:10px;padding:4px 8px;box-shadow:0 3px 0 var(--wheat-dk)}
+  input[type=range]{-webkit-appearance:none;width:170px;height:10px;border-radius:10px;
+    background:linear-gradient(90deg,var(--grass),var(--wheat));outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;
+    border-radius:50%;background:#fff;border:4px solid var(--grass-dk);cursor:pointer;
+    box-shadow:0 2px 6px rgba(0,0,0,.3)}
+  .sw{position:relative;width:62px;height:34px;flex:none}
+  .sw input{opacity:0;width:0;height:0}
+  .sl{position:absolute;inset:0;border-radius:34px;background:#cbb98f;transition:.2s;
+    cursor:pointer;box-shadow:inset 0 2px 4px rgba(0,0,0,.25)}
+  .sl:before{content:"";position:absolute;height:26px;width:26px;left:4px;top:4px;background:#fff;
+    border-radius:50%;transition:.2s;box-shadow:0 2px 4px rgba(0,0,0,.3)}
+  .sw input:checked + .sl{background:var(--grass)}
+  .sw input:checked + .sl:before{transform:translateX(28px)}
+  .pricebar{display:flex;gap:8px}
+  .chip{min-width:62px;text-align:center;padding:10px;border-radius:12px;background:#f1ead3;
+    font-weight:700;cursor:pointer;border:3px solid transparent}
+  .chip.on{background:var(--wheat);border-color:var(--wheat-dk);color:var(--wood-dk)}
+  .safe{background:#eaf7e0;border:2px solid var(--grass);border-radius:14px;padding:12px 14px;
+    font-size:13px;color:var(--grass-dk);margin-bottom:16px;display:flex;gap:10px;align-items:center}
+  .btns{display:flex;gap:12px;margin-top:6px}
+  .btn{flex:1;padding:15px;border:none;border-radius:16px;font-size:16px;font-weight:700;
+    cursor:pointer;color:#fff}
+  .btn.save{background:var(--grass);box-shadow:0 5px 0 var(--grass-dk)}
+  .btn.copy{background:var(--sky);box-shadow:0 5px 0 #2e86c1}
+  .btn:active{transform:translateY(3px);box-shadow:none}
+  .out{margin-top:14px;background:#2e2a22;color:#ffe9a8;border-radius:12px;padding:12px;
+    font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:pre;overflow:auto;display:none}
+  .log{background:#20201a;color:#d8cfa6;border-radius:12px;padding:10px 12px;margin-top:4px;
+    font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.5;height:240px;
+    overflow:auto;white-space:pre-wrap;word-break:break-word}
+  .log .lw{color:#8a7a56}
+  .log .ok{color:#8fe07a}.log .pb{color:#ff7a6e;font-weight:700}.log .st{color:#ffd24a}
+  .log .mv{color:#74c7ec}
+  .btn.go{background:#43a047;box-shadow:0 5px 0 #2e7d32;flex:none;padding:12px 18px}
+  .btn.halt{background:#e8544a;box-shadow:0 5px 0 #b23a32;flex:none;padding:12px 18px}
+  .btn[disabled]{opacity:.45;cursor:default}
+  .dot{display:inline-block;width:12px;height:12px;border-radius:50%;background:#bbb;vertical-align:middle}
+  .dot.on{background:#43a047;box-shadow:0 0 0 4px rgba(67,160,71,.25)}
+  .dot.off{background:#e8544a}
+  .log{height:300px}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(80px);
+    background:var(--wood-dk);color:#fff;padding:12px 22px;border-radius:30px;font-weight:600;
+    transition:.3s;opacity:0}
+  .toast.show{transform:translateX(-50%) translateY(0);opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="lang"><button id="en" class="on">EN</button><button id="ru">RU</button></div>
+    <h1>🌾 HayDay Bot <span data-t="settings">Settings</span></h1>
+    <p data-t="sub">Start, stop, watch and tune the bot</p>
+    <div class="dev">👨‍💻 <span data-t="dev">Developer: RT</span></div>
+  </div>
+
+  <div class="card ctrl">
+    <h2 data-t="c_ctrl">🎮 Bot Control</h2>
+    <div class="row" style="border:none">
+      <div class="lab"><b><span class="dot" id="dot"></span> <span id="st" data-t="st_wait">Checking…</span></b>
+        <small id="stats"></small></div>
+      <button class="btn go" id="startb" data-t="start">▶ Start</button>
+      <button class="btn halt" id="stopb" data-t="stop">■ Stop</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 data-t="c_farm">🌱 Farming</h2>
+    <div class="row">
+      <div class="lab"><b data-t="keep">Max wheat in silo</b><small data-t="keep_s">Sells everything above this</small></div>
+      <input type="range" id="keep" min="0" max="150" value="18">
+      <div class="val" id="keep_v">18</div>
+    </div>
+    <div class="row">
+      <div class="lab"><b data-t="qty">Wheat per crate</b><small data-t="qty_s">Amount in each shop box</small></div>
+      <input type="range" id="qty" min="1" max="10" value="10">
+      <div class="val" id="qty_v">10</div>
+    </div>
+    <div class="row">
+      <div class="lab"><b data-t="price">Sell price</b><small data-t="price_s">Per wheat, in coins</small></div>
+      <div class="pricebar">
+        <div class="chip on" data-price="1">1 💰</div>
+        <div class="chip" data-price="2">2 💰</div>
+        <div class="chip" data-price="3">3 💰</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 data-t="c_shop">🛒 Shop &amp; Advert</h2>
+    <div class="row">
+      <div class="lab"><b data-t="advert">Place free advert</b><small data-t="advert_s">Once, after all crates filled</small></div>
+      <label class="sw"><input type="checkbox" id="advert" checked><span class="sl"></span></label>
+    </div>
+    <div class="row">
+      <div class="lab"><b data-t="bread">Bake bread</b><small data-t="bread_s">From spare wheat, sold at the highest price</small></div>
+      <label class="sw"><input type="checkbox" id="bread" checked><span class="sl"></span></label>
+    </div>
+    <div class="row">
+      <div class="lab"><b data-t="vis">Accept visitor deals</b><small data-t="vis_s">Red-book visitors</small></div>
+      <label class="sw"><input type="checkbox" id="visitor" checked><span class="sl"></span></label>
+    </div>
+    <div class="row">
+      <div class="lab"><b data-t="vmin">Visitor min coins</b><small data-t="vmin_s">Skip if reward is below this</small></div>
+      <input type="range" id="vmin" min="0" max="300" value="50" step="10">
+      <div class="val" id="vmin_v">50</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 data-t="c_bot">⚙️ Bot Behaviour</h2>
+    <div class="row">
+      <div class="lab"><b data-t="restart">Restart Hay Day on start</b><small data-t="restart_s">Load a fresh farm</small></div>
+      <label class="sw"><input type="checkbox" id="restart" checked><span class="sl"></span></label>
+    </div>
+    <div class="row">
+      <div class="lab"><b data-t="speed">Swipe speed</b><small data-t="speed_s">Cutting / sowing speed</small></div>
+      <input type="range" id="speed" min="400" max="1500" value="850" step="50">
+      <div class="val" id="speed_v">850</div>
+    </div>
+    <div class="row">
+      <div class="lab"><b data-t="probe">Check every N sec</b><small data-t="probe_s">Is the wheat ripe yet</small></div>
+      <input type="range" id="probe" min="5" max="30" value="10">
+      <div class="val" id="probe_v">10</div>
+    </div>
+    <div class="row">
+      <div class="lab"><b data-t="debug">Save debug screenshots</b><small data-t="debug_s">To catch problems</small></div>
+      <label class="sw"><input type="checkbox" id="debug" checked><span class="sl"></span></label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 data-t="c_log">Live Log</h2>
+    <div class="log" id="log"><span class="lw" data-t="log_wait">Not connected yet.</span></div>
+  </div>
+
+  <div class="safe">🛡️ <span data-t="safe">Always safe: the bot never touches diamonds, speed-up, +, Upgrade or any paid button.</span></div>
+
+  <div class="btns">
+    <button class="btn save" id="dl" data-t="dl">💾 Save settings</button>
+  </div>
+  <div class="out" id="out"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+  const $=id=>document.getElementById(id);
+  const T={
+    en:{settings:"Settings",sub:"Start, stop, watch and tune the bot",dev:"Developer: RT",
+      c_farm:"🌱 Farming",keep:"Max wheat in silo",keep_s:"Sells everything above this",
+      qty:"Wheat per crate",qty_s:"Amount in each shop box",price:"Sell price",price_s:"Per wheat, in coins",
+      c_shop:"🛒 Shop & Advert",advert:"Place free advert",advert_s:"Once, after all crates filled",bread:"Bake bread",bread_s:"From spare wheat, sold at the highest price",
+      vis:"Accept visitor deals",vis_s:"Red-book visitors",vmin:"Visitor min coins",vmin_s:"Skip if reward is below this",
+      c_bot:"⚙️ Bot Behaviour",restart:"Restart Hay Day on start",restart_s:"Load a fresh farm",
+      speed:"Swipe speed",speed_s:"Cutting / sowing speed",probe:"Check every N sec",probe_s:"Is the wheat ripe yet",
+      debug:"Save debug screenshots",debug_s:"To catch problems",
+      safe:"Always safe: the bot never touches diamonds, speed-up, +, Upgrade or any paid button.",
+      dl:"💾 Save settings",c_ctrl:"🎮 Bot Control",start:"▶ Start",stop:"■ Stop",st_wait:"Checking…",st_on:"Bot is RUNNING",st_off:"Bot is STOPPED",st_starting:"Starting…",t_started:"Bot started",t_stopped:"Bot stopped",t_noconn:"Panel not reachable",s_h:"harvests",s_s:"sowings",s_c:"crates",s_p:"problems",c_log:"Live Log",log_btn:"Connect",log_btn2:"Connect to bot_log.txt",log_hint:"One-time: pick bot_log.txt in the bot folder",log_wait:"Waiting for the log…",log_none:"Live log works in the settings.html inside the bot folder. This online preview cannot read your PC files.",
+      t_saved:"settings.txt saved",t_copied:"Copied!",t_dl:"Downloaded",t_cancel:"Cancelled",t_manual:"Copy from below"},
+    ru:{settings:"Настройки",sub:"Запуск, остановка, лог и настройки",dev:"Разработчик: RT",
+      c_farm:"🌱 Фарминг",keep:"Макс. пшеницы в амбаре",keep_s:"Всё сверх этого — на продажу",
+      qty:"Пшеницы в ящике",qty_s:"Количество в каждом ящике",price:"Цена продажи",price_s:"За пшеницу, в монетах",
+      c_shop:"🛒 Магазин и реклама",advert:"Размещать бесплатную рекламу",advert_s:"Один раз, после заполнения ящиков",bread:"Печь хлеб",bread_s:"Из лишней пшеницы, продажа по максимальной цене",
+      vis:"Принимать сделки гостей",vis_s:"Гости с красной книгой",vmin:"Мин. монет у гостя",vmin_s:"Пропустить, если награда ниже",
+      c_bot:"⚙️ Поведение бота",restart:"Перезапуск Hay Day при старте",restart_s:"Загрузить ферму заново",
+      speed:"Скорость свайпа",speed_s:"Скорость резки / посева",probe:"Проверять каждые N сек",probe_s:"Созрела ли пшеница",
+      debug:"Сохранять отладочные скрины",debug_s:"Чтобы находить проблемы",
+      safe:"Всегда безопасно: бот не трогает алмазы, ускорение, +, улучшение и платные кнопки.",
+      dl:"💾 Сохранить настройки",c_ctrl:"🎮 Управление ботом",start:"▶ Старт",stop:"■ Стоп",st_wait:"Проверка…",st_on:"Бот РАБОТАЕТ",st_off:"Бот ОСТАНОВЛЕН",st_starting:"Запуск…",t_started:"Бот запущен",t_stopped:"Бот остановлен",t_noconn:"Панель недоступна",s_h:"сборов",s_s:"посевов",s_c:"ящиков",s_p:"проблем",c_log:"Живой лог",log_btn:"Подключить",log_btn2:"Подключить bot_log.txt",log_hint:"Один раз: выберите bot_log.txt в папке бота",log_wait:"Ожидание лога…",log_none:"Живой лог работает в settings.html внутри папки бота. Этот онлайн-предпросмотр не читает файлы с ПК.",
+      t_saved:"settings.txt сохранён",t_copied:"Скопировано!",t_dl:"Скачано",t_cancel:"Отменено",t_manual:"Скопируйте ниже"}
+  };
+  let L="en";
+  let apply=function(){document.querySelectorAll('[data-t]').forEach(e=>e.textContent=T[L][e.dataset.t]);
+    document.documentElement.lang=L;}
+  $('en').onclick=()=>{L="en";$('en').classList.add('on');$('ru').classList.remove('on');apply();};
+  $('ru').onclick=()=>{L="ru";$('ru').classList.add('on');$('en').classList.remove('on');apply();};
+  apply();
+
+  let price=1;
+  document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{
+    document.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));
+    c.classList.add('on');price=+c.dataset.price;});
+  ['keep','qty','vmin','speed','probe'].forEach(id=>{const s=$(id),v=$(id+'_v');s.oninput=()=>v.textContent=s.value;});
+  function settings(){return{KEEP_IN_SILO:+$('keep').value,SELL_QTY:+$('qty').value,SELL_PRICE:price,
+    PLACE_ADVERT:$('advert').checked,MAKE_BREAD:$('bread').checked,VISITOR_DEALS:$('visitor').checked,VISITOR_MIN_COINS:+$('vmin').value,
+    RESTART_ON_START:$('restart').checked,DRAG_SPEED:+$('speed').value,PROBE_EVERY:+$('probe').value,
+    DEBUG_SHOTS:$('debug').checked};}
+  function text(){const s=settings();
+    return "# HayDay Bot settings - keep this file as 'settings.txt' in the bot folder\n"+
+      Object.entries(s).map(([k,v])=>k+" = "+(v===true?"on":v===false?"off":v)).join("\n")+"\n";}
+  function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1800);}
+  async function api(path,body){
+    const o=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+    const r=await fetch(path,o);return r.json();
+  }
+  // ---- settings: load from the bot folder, save back ----
+  function fill(v){
+    const set=(id,val)=>{$(id).value=val;$(id+'_v').textContent=val;};
+    set('keep',v.KEEP_IN_SILO);set('qty',v.SELL_QTY);set('vmin',v.VISITOR_MIN_COINS);set('speed',v.DRAG_SPEED);set('probe',v.PROBE_EVERY);
+    $('advert').checked=v.PLACE_ADVERT;$('bread').checked=v.MAKE_BREAD!==false;$('visitor').checked=v.VISITOR_DEALS;$('restart').checked=v.RESTART_ON_START;$('debug').checked=v.DEBUG_SHOTS;
+  }
+  api('/api/settings').then(fill).catch(()=>{});
+  $('dl').onclick=async()=>{
+    try{await api('/api/settings',settings());toast(T[L].t_saved);}catch(e){toast(T[L].t_noconn);}
+  };
+  // ---- start / stop / status ----
+  let running=false,busy=false;
+  function paint(){
+    $('dot').className='dot '+(running?'on':'off');
+    $('st').textContent=busy?T[L].st_starting:(running?T[L].st_on:T[L].st_off);
+    $('startb').disabled=running||busy;$('stopb').disabled=!running&&!busy;
+  }
+  async function refresh(){
+    try{
+      const s=await api('/api/status');running=s.running;if(running)busy=false;
+      const k=s.stats||{};const parts=[];
+      if(k.harvests!==undefined)parts.push(k.harvests+' '+T[L].s_h);
+      if(k.sowings!==undefined)parts.push(k.sowings+' '+T[L].s_s);
+      if(k.crates_listed!==undefined)parts.push(k.crates_listed+' '+T[L].s_c);
+      if(k.problems!==undefined)parts.push(k.problems+' '+T[L].s_p);
+      $('stats').textContent=parts.join(' · ');
+    }catch(e){running=false;$('st').textContent=T[L].t_noconn;$('dot').className='dot';return;}
+    paint();
+  }
+  $('startb').onclick=async()=>{busy=true;paint();try{await api('/api/start',{});toast(T[L].t_started);}catch(e){busy=false;toast(T[L].t_noconn);}setTimeout(()=>{busy=false;refresh();},25000);};
+  $('stopb').onclick=async()=>{$('stopb').disabled=true;try{await api('/api/stop',{});busy=false;toast(T[L].t_stopped);}catch(e){toast(T[L].t_noconn);}refresh();};
+  // ---- live log ----
+  function colorLine(l){
+    const e=document.createElement('div');e.textContent=l;
+    if(/PROBLEM|error|incomplete|frozen|wrong|ANOTHER BOT/i.test(l))e.className='pb';
+    else if(/harvest|sowing|planting|listed|advert placed|collected|sold/i.test(l))e.className='ok';
+    else if(/settings loaded|\[panel\]|saved|locked/i.test(l))e.className='st';
+    else if(/zoom|centering|camera|moved|view/i.test(l))e.className='mv';
+    return e;
+  }
+  let lastLog='';
+  async function pollLog(){
+    try{
+      const r=await api('/api/log');const key=r.lines.length+'|'+(r.lines[r.lines.length-1]||'');
+      if(key===lastLog)return;lastLog=key;
+      const box=$('log');const atBottom=box.scrollTop+box.clientHeight>=box.scrollHeight-30;
+      box.innerHTML='';r.lines.forEach(l=>box.appendChild(colorLine(l)));
+      if(atBottom)box.scrollTop=box.scrollHeight;
+    }catch(e){}
+  }
+  const _apply=apply;apply=function(){_apply();paint();};
+  refresh();pollLog();setInterval(refresh,2000);setInterval(pollLog,2000);
+</script>
+</body>
+</html>

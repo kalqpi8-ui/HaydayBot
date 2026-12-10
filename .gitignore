@@ -4,3 +4,17 @@ app/build/
 local.properties
 .idea/
 *.iml
+hdbot/build/
+hdbot/src/main/python/hayday_bot.py
+hdbot/src/main/assets/bot/hayday_bot.air/
+hdbot/src/main/assets/bot/ui.html
+__pycache__/
+*.pyc
+airtest/bot.pid
+airtest/bot_log.txt
+airtest/bot_console.txt
+airtest/hang_trace.txt
+airtest/log_shots/
+airtest/debug/
+airtest/hayday_bot.air/state.json
+airtest/hayday_bot.air/field_lock.png

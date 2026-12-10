@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "FarmBot"
 include(":app")
+include(":hdbot")

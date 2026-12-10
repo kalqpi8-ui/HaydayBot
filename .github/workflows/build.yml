@@ -19,25 +19,38 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # Chaquopy needs the same Python version on the build machine as inside the app
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      # The app runs the very same bot file and pictures as the PC bot
+      - name: Put the PC bot into the app
+        run: |
+          cp airtest/hayday_bot.air/hayday_bot.py hdbot/src/main/python/hayday_bot.py
+          mkdir -p hdbot/src/main/assets/bot/hayday_bot.air
+          cp -r airtest/hayday_bot.air/tpl hdbot/src/main/assets/bot/hayday_bot.air/tpl
+          cp airtest/ui.html hdbot/src/main/assets/bot/ui.html
+
+      - name: Build HayDay Bot RT (debug APK)
+        run: gradle :hdbot:assembleDebug --no-daemon --stacktrace
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk FarmBot.apk
+        run: cp hdbot/build/outputs/apk/debug/hdbot-debug.apk HayDayBotRT.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: FarmBot-apk
-          path: FarmBot.apk
+          name: HayDayBotRT-apk
+          path: HayDayBotRT.apk
 
       - name: Publish as release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: FarmBot build ${{ github.run_number }}
-          body: "Download FarmBot.apk below and install it in LDPlayer (drag the file onto the LDPlayer window)."
-          files: FarmBot.apk
+          tag_name: rt-build-${{ github.run_number }}
+          name: HayDay Bot RT build ${{ github.run_number }}
+          body: "Download HayDayBotRT.apk below and install it in LDPlayer (drag the file onto the LDPlayer window). Root permission must be ON in LDPlayer."
+          files: HayDayBotRT.apk
