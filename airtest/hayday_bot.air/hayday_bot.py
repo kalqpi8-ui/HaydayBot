@@ -11,7 +11,7 @@ Loop:  zoom out -> harvest all ripe wheat -> replant every empty field
           or the silo is full.  Never taps diamond / speed-up / "+" buttons.
 """
 __author__ = "FarmBot"
-VERSION = "5.30"
+VERSION = "5.31"
 
 import os, sys, time, json, random, faulthandler
 if sys.stdout is None or sys.stderr is None:       # started with pythonw (no window): write output to a file
@@ -276,6 +276,12 @@ class Touch(object):
         self.down(*pts[0])
         time.sleep(hold)
         dt = step_px / speed
+        if ANDROID_HOME:
+            # From the PC every move also costs ~4 ms on the adb link, so the finger really travels
+            # at about 3/4 of the set speed - and that is the speed the game was proven on. Inside
+            # the emulator the link is instant: without this pause the same setting drags ~45%
+            # faster (5.8 s instead of 8.9 s for the same field) and the game skips plots.
+            dt += 0.0043
         for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
             d = max(1.0, ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5)
             n = max(1, int(d / step_px))
