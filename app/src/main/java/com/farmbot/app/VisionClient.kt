@@ -41,8 +41,7 @@ data class Decision(
 
 class VisionClient(private val apiKey: String, modelIn: String) {
 
-    // النموذج المجاني الأفضل على OpenRouter في فهم الألعاب
-    private val model: String = "qwen/qwen-2-vl-7b-instruct:free"
+    private val model: String = "meta-llama/llama-3.2-90b-vision-instruct:free"
 
     companion object {
         private const val SEND_WIDTH = 1024
