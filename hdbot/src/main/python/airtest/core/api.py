@@ -3,7 +3,7 @@
 #   screenshot  -> `su -c screencap`
 #   shell       -> `su -c <command>`
 # The bot's own code (hayday_bot.py) is the same file as on the PC.
-import os, struct, subprocess, time
+import os, struct, subprocess, time, threading, queue
 import numpy as np
 import cv2
 
@@ -16,9 +16,74 @@ def auto_setup(*a, **k):
     pass
 
 
+class RootShell(object):
+    """ONE root shell kept open for the whole run. Every `su` start makes the emulator's Superuser
+    app pop up its "granted" message, so screenshots and commands must not start a new one each time."""
+
+    def __init__(self):
+        self.p = None
+        self.lock = threading.RLock()
+        self.q = None
+        self.n = 0
+
+    def _open(self):
+        self.close()
+        self.p = subprocess.Popen(["su"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.q = queue.Queue()
+
+        def rd(p=self.p, q=self.q):
+            try:
+                for line in p.stdout:
+                    q.put(line)
+            except Exception:
+                pass
+            q.put(None)
+        threading.Thread(target=rd, daemon=True).start()
+
+    def close(self):
+        try:
+            if self.p:
+                self.p.kill()
+        except Exception:
+            pass
+        self.p = None
+
+    def run(self, cmd, timeout=25):
+        """Run one command line, return its text output."""
+        with self.lock:
+            for attempt in range(2):
+                try:
+                    if self.p is None or self.p.poll() is not None:
+                        self._open()
+                    self.n += 1
+                    mark = "__HD_END_%d__" % self.n
+                    self.p.stdin.write(("%s\necho %s\n" % (cmd, mark)).encode("utf-8"))
+                    self.p.stdin.flush()
+                    out = []
+                    end = time.time() + timeout
+                    while True:
+                        line = self.q.get(timeout=max(0.1, end - time.time()))
+                        if line is None:
+                            raise RuntimeError("root shell closed")
+                        t = line.decode("utf-8", "replace")
+                        if mark in t:
+                            return "".join(out)
+                        out.append(t)
+                except Exception:
+                    self.close()
+                    if attempt:
+                        raise
+        return ""
+
+
+_ROOT = RootShell()
+
+
 def _su(cmd, timeout=25, text=True):
+    if text:
+        return _ROOT.run(cmd, timeout)
     p = subprocess.run(["su", "-c", cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
-    return p.stdout.decode("utf-8", "replace") if text else p.stdout
+    return p.stdout
 
 
 class _Adb(object):
@@ -37,7 +102,13 @@ class SuDevice(object):
         return _su(cmd)
 
     def snapshot(self, *a, **k):
-        raw = _su("screencap", text=False)             # raw RGBA: no PNG packing/unpacking
+        # raw RGBA written to a file by the open root shell: no new `su`, no PNG packing/unpacking
+        f = os.path.join(os.environ.get("HDBOT_HOME", "/data/local/tmp"), "cap.raw")
+        _su("screencap > '%s' ; chmod 644 '%s'" % (f, f))
+        try:
+            raw = open(f, "rb").read()
+        except OSError:
+            raw = b""
         if len(raw) > 16:
             w, h = struct.unpack("<II", raw[:8])
             if 0 < w <= 4096 and 0 < h <= 4096 and len(raw) >= w * h * 4:
@@ -45,12 +116,7 @@ class SuDevice(object):
                 img = np.frombuffer(raw, np.uint8, count=w * h * 4, offset=off).reshape(h, w, 4)
                 self._res = (w, h)
                 return cv2.cvtColor(img, cv2.COLOR_RGBA2BGR)
-        png = _su("screencap -p", text=False)
-        img = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
-        if img is None:
-            raise RuntimeError("no screenshot (is root allowed for this app?)")
-        self._res = (img.shape[1], img.shape[0])
-        return img
+        raise RuntimeError("no screenshot (is root allowed for this app?)")
 
     def get_current_resolution(self):
         if not self._res:
