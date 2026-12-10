@@ -41,7 +41,8 @@ data class Decision(
 
 class VisionClient(private val apiKey: String, modelIn: String) {
 
-    private val model: String = "qwen/qwen2-vl-72b-instruct:free"
+    // النموذج المجاني الأفضل على OpenRouter في فهم الألعاب
+    private val model: String = "qwen/qwen-2-vl-7b-instruct:free"
 
     companion object {
         private const val SEND_WIDTH = 1024
@@ -295,6 +296,7 @@ class VisionClient(private val apiKey: String, modelIn: String) {
         - Close any open window with its red X first.
         - Harvest: tap ONE field with ripe ${st.crop}. Swipe starting ON the sickle over every ripe field.
         - Plant: tap ONE empty field. Swipe starting ON the ${st.crop} seed over every empty field.
+        - IF THE SEED MENU OR SICKLE MENU IS OPEN: You MUST use the "swipe" action, not a tap. Start the swipe at the tool icon, end at the fields.
         - Set goal_done true when everything is growing.
 
         GOAL: SELL
