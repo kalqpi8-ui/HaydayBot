@@ -34,8 +34,8 @@ import kotlin.math.abs
 /**
  * The floating bot button shown over the game. A tap opens a small menu (status, Start, Stop,
  * open the full panel). While the menu is open the bot waits, because the menu covers the game.
- * Both windows are marked secure, so in the bot's own screenshots they are always the same plain
- * patch, whatever they show.
+ * The windows are NOT marked secure: on Android 9 a visible secure window makes every screenshot
+ * fail, and the bot lives on screenshots. The button sits where the bot never looks or taps.
  */
 class OverlayService : Service() {
     private lateinit var wm: WindowManager
@@ -94,8 +94,7 @@ class OverlayService : Service() {
         v.contentDescription = "HayDay Bot RT menu"
         bp = WindowManager.LayoutParams(
             size, size, overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_SECURE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         )
         bp.gravity = Gravity.TOP or Gravity.START
@@ -201,8 +200,7 @@ class OverlayService : Service() {
         val w = (dm.widthPixels * 0.34f).toInt().coerceAtLeast(dp(200f))
         val mp = WindowManager.LayoutParams(
             w, WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_SECURE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         )
         mp.gravity = Gravity.TOP or Gravity.START

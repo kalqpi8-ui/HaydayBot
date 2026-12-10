@@ -3009,6 +3009,8 @@ def single_instance():
     while True:
         try:
             s = _socket.socket()
+            if os.name != "nt":               # Linux/Android: allow re-binding right after the last bot ended
+                s.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
             s.bind(("127.0.0.1", 47653))
             s.listen(8)
             _instance_lock = s
