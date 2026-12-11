@@ -43,12 +43,14 @@ data class Decision(
     val imageHeight: Int,
 )
 
-/** Sends a screenshot to the Claude Messages API and parses its JSON plan. */
+/** Sends a screenshot to the Claude Messages API (via LLMsRelay) and parses its JSON plan. */
 class VisionClient(private val apiKey: String, private val model: String) {
 
     companion object {
         private const val SEND_WIDTH = 1024
         private const val GRID = 64
+        // تم التعديل هنا: رابط LLMsRelay
+        private const val BASE_URL = "https://api.llmsrelay.com/v1/messages"
     }
 
     fun decide(frame: Bitmap, goal: Goal, settings: BotSettings, history: List<String>, survey: String? = null): Decision {
@@ -87,12 +89,13 @@ class VisionClient(private val apiKey: String, private val model: String) {
                     .put(JSONObject().put("type", "text").put("text", userText)))
             ))
 
-        val conn = (URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection).apply {
+        val conn = (URL(BASE_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15_000
             readTimeout = 60_000
             doOutput = true
             setRequestProperty("x-api-key", apiKey)
+            setRequestProperty("Authorization", "Bearer $apiKey")
             setRequestProperty("anthropic-version", "2023-06-01")
             setRequestProperty("content-type", "application/json")
         }
@@ -113,10 +116,6 @@ class VisionClient(private val apiKey: String, private val model: String) {
         return parse(text, w, h)
     }
 
-    /**
-     * Asks the model where one specific thing is on screen. Returns its pixel position
-     * in the full frame, or null if it isn't visible.
-     */
     fun locate(frame: Bitmap, what: String): PointF? {
         val w = SEND_WIDTH
         val h = (frame.height * SEND_WIDTH.toFloat() / frame.width).roundToInt()
@@ -130,9 +129,10 @@ class VisionClient(private val apiKey: String, private val model: String) {
                 .put(JSONObject().put("type", "image").put("source", JSONObject()
                     .put("type", "base64").put("media_type", "image/jpeg").put("data", b64)))
                 .put(JSONObject().put("type", "text").put("text", prompt)))))
-        val conn = (URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection).apply {
+        val conn = (URL(BASE_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; connectTimeout = 15_000; readTimeout = 40_000; doOutput = true
             setRequestProperty("x-api-key", apiKey)
+            setRequestProperty("Authorization", "Bearer $apiKey")
             setRequestProperty("anthropic-version", "2023-06-01")
             setRequestProperty("content-type", "application/json")
         }
@@ -149,10 +149,6 @@ class VisionClient(private val apiKey: String, private val model: String) {
         return PointF(x * frame.width / w, y * frame.height / h)
     }
 
-    /**
-     * Bounding boxes of every game object in a 960x540 screenshot, for training the on-device detector.
-     * Returns a JSONArray of {"label","x1","y1","x2","y2"} in the image's pixels, or null on failure.
-     */
     fun labelObjects(img: Bitmap): JSONArray? {
         val w = img.width; val h = img.height
         val gridded = drawGrid(img)
@@ -175,9 +171,10 @@ class VisionClient(private val apiKey: String, private val model: String) {
                 .put(JSONObject().put("type", "image").put("source", JSONObject()
                     .put("type", "base64").put("media_type", "image/jpeg").put("data", b64)))
                 .put(JSONObject().put("type", "text").put("text", prompt)))))
-        val conn = (URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection).apply {
+        val conn = (URL(BASE_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; connectTimeout = 15_000; readTimeout = 120_000; doOutput = true
             setRequestProperty("x-api-key", apiKey)
+            setRequestProperty("Authorization", "Bearer $apiKey")
             setRequestProperty("anthropic-version", "2023-06-01")
             setRequestProperty("content-type", "application/json")
         }
@@ -191,7 +188,6 @@ class VisionClient(private val apiKey: String, private val model: String) {
         return runCatching { JSONObject(reply.substring(a, b + 1)).getJSONArray("objects") }.getOrNull()
     }
 
-    /** Reads a single number from a small screenshot crop (e.g. the silo wheat count). */
     fun readNumber(crop: Bitmap): Int? {
         val big = Bitmap.createScaledBitmap(crop, crop.width * 3, crop.height * 3, true)
         val png = ByteArrayOutputStream().also { big.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -206,9 +202,10 @@ class VisionClient(private val apiKey: String, private val model: String) {
                     .put(JSONObject().put("type", "text").put("text",
                         "This is a crop from the game Hay Day showing an item count. Reply with only the number, digits only.")))
             ))
-        val conn = (URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection).apply {
+        val conn = (URL(BASE_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; connectTimeout = 15_000; readTimeout = 30_000; doOutput = true
             setRequestProperty("x-api-key", apiKey)
+            setRequestProperty("Authorization", "Bearer $apiKey")
             setRequestProperty("anthropic-version", "2023-06-01")
             setRequestProperty("content-type", "application/json")
         }
@@ -278,7 +275,6 @@ class VisionClient(private val apiKey: String, private val model: String) {
         )
     }
 
-    /** Faint coordinate grid so the model can give accurate pixel positions. */
     private fun drawGrid(src: Bitmap): Bitmap {
         val bmp = src.copy(Bitmap.Config.ARGB_8888, true)
         val c = Canvas(bmp)
