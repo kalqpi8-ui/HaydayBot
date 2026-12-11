@@ -11,7 +11,7 @@ Loop:  zoom out -> harvest all ripe wheat -> replant every empty field
           or the silo is full.  Never taps diamond / speed-up / "+" buttons.
 """
 __author__ = "FarmBot"
-VERSION = "5.31"
+VERSION = "5.32"
 
 import os, sys, time, json, random, faulthandler
 if sys.stdout is None or sys.stderr is None:       # started with pythonw (no window): write output to a file
@@ -1597,7 +1597,7 @@ def load_lock(scr):
     """Bring back the exact field outline saved by an earlier run."""
     try:
         lk = state.get("lock")
-        if not lk or lk.get("v") != 3 or not os.path.exists(LOCK_FILE) or lk.get("w") != scr.w or lk.get("h") != scr.h:
+        if not lk or lk.get("v") != 4 or not os.path.exists(LOCK_FILE) or lk.get("w") != scr.w or lk.get("h") != scr.h:
             return False
         m = cv2.imread(LOCK_FILE, cv2.IMREAD_GRAYSCALE)
         if m is None or m.shape != (scr.h, scr.w):
@@ -1827,6 +1827,12 @@ def lock_outline(scr, p0):
     pup = puppet_pos(scr)
     if pup is None or p0 is None:
         return None
+    if (scr.find("seed_corn", 0.70) or scr.find("seed_wheat", 0.66) or scr.find("sickle2", 0.75)
+            or scr.find("sickle", 0.75)):
+        # a tool menu left open is lying over the field in this picture: the plots under it do not
+        # look like soil, so the outline would be taken without them and those plots were then
+        # never cut again (this is how the app lost the front plots). Wait for a clean picture.
+        return None
     fm = bare_soil_mask(scr)
     crop = ((scr.ripe_mask() > 0) | (growing_mask(scr) > 0)).astype(np.uint8)
     if crop.any():
@@ -1918,7 +1924,7 @@ def lock_outline(scr, p0):
     try:
         cv2.imwrite(LOCK_FILE, blk * 255)
         cv2.imwrite(os.path.join(DBG_DIR, "bare_field.png"), scr.img)
-        state["lock"] = {"anchor": [int(pup[0]), int(pup[1])], "d0": d_now, "area": area, "w": scr.w, "h": scr.h, "v": 3}
+        state["lock"] = {"anchor": [int(pup[0]), int(pup[1])], "d0": d_now, "area": area, "w": scr.w, "h": scr.h, "v": 4}
         save_state()
     except Exception:
         pass
